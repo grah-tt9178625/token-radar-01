@@ -1,17 +1,24 @@
-body{font-family:system-ui,Arial,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
-header{padding:20px 24px;background:#1e293b}
-h1{margin:0 0 8px;font-size:28px}
-.sub{margin:4px 0;color:#cbd5e1;font-size:14px;line-height:1.5}
+/* Token Radar, radar-3 light theme. */
+body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
+header{padding:20px 24px;background:#e2e8f0;border-bottom:1px solid #cbd5e1}
+h1{margin:0 0 8px;font-size:28px;color:#0f172a}
+.sub{margin:4px 0;color:#334155;font-size:14px;line-height:1.5}
 main{padding:16px 24px}
 .controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.controls input,.controls select,.controls button{padding:8px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#e2e8f0}
-.detail{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:14px;margin-bottom:14px}
+.controls input,.controls select,.controls button{padding:8px;border-radius:6px;border:1px solid #94a3b8;background:#ffffff;color:#0f172a}
+.controls button{cursor:pointer}
+.controls button:hover{background:#e2e8f0}
+.toggle{font-weight:600}
+.toggle.active{background:#0f172a;color:#f8fafc;border-color:#0f172a}
+.detail{background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;padding:14px;margin-bottom:14px}
 .detail h2{margin:0 0 6px;font-size:20px}
 .detail ol{margin:8px 0 0;padding-left:20px}
 .detail li{margin:6px 0;line-height:1.5}
-table{width:100%;border-collapse:collapse;background:#1e293b}
-th,td{padding:8px 10px;border-bottom:1px solid #334155;text-align:left;font-size:14px}
-th{background:#0f172a}
+table{width:100%;border-collapse:collapse;background:#ffffff}
+th,td{padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:14px}
+th{background:#e2e8f0;cursor:pointer}
+th:hover{background:#cbd5e1}
 tbody tr{cursor:pointer}
-tbody tr:hover{background:#334155}
+tbody tr:hover{background:#f1f5f9}
 .num{text-align:right}
+footer{padding:12px 24px;color:#475569;font-size:13px;border-top:1px solid #cbd5e1}
