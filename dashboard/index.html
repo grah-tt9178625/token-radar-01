@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Radar — pre-token protocols ranked by implied value</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>Token Radar</h1>
+  <p class="sub">Pre-token protocols ranked by implied launch value. Model: radar-2-comps — TVL x category median mcap/TVL (clamped 0.05–0.80, global median 0.205) x growth (0.6) x maturity x chain. Snapshot: DefiLlama, as of 2026-11-14, 758 protocols, floor $50M, watchlist 40. “Records no token” means the snapshot records no token — not proof it has none.</p>
+  <p class="sub">Board: 198 rows, all launch-eligible (wrapped / bridged / staked products excluded, not ranked). Watchlist covered 40/40. Implied value is this entry's claim, never make.fun's. No network: this page reads only data.js.</p>
+</header>
+<main>
+  <div class="controls">
+    <label>Search <input id="q" type="search" placeholder="name or slug"></label>
+    <label>Category <select id="cat"><option value="">All</option></select></label>
+    <label>Min TVL $ <input id="minTvl" type="number" value="0" min="0"></label>
+    <button id="sortBtn">Sort: rank</button>
+    <span id="count"></span>
+  </div>
+  <section id="detail" class="detail" aria-live="polite"><p>Click a row to see its detail and farm plan.</p></section>
+  <table id="board">
+    <thead><tr><th>Rank</th><th>Name</th><th>Category</th><th>Chains</th><th>TVL $</th><th>7d %</th><th>Age d</th><th>Implied $</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</main>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
