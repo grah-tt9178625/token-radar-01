@@ -1,76 +1,26 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — Field Manual: pre-token protocols ranked by fitted implied value</title>
+<title>Token Radar — radar-5 · pre-token launch ledger</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header>
-  <section class="kpis" aria-label="Verification">
-    <div class="kpi"><p class="kpi-label">HELD-OUT MEDIAN MISS</p><p class="kpi-value bad" id="kpiMiss">&mdash;</p><p class="kpi-note">full model, two splits</p></div>
-    <div class="kpi"><p class="kpi-label">ODDS CALIBRATION</p><p class="kpi-value" id="kpiCal">&mdash;</p><p class="kpi-note">mean predicted vs actual, held-out</p></div>
-    <div class="kpi"><p class="kpi-label">BRIER SCORE</p><p class="kpi-value" id="kpiBrier">&mdash;</p><p class="kpi-note">held-out, lower is better</p></div>
-    <div class="kpi"><p class="kpi-label">HELD-OUT ITEMS</p><p class="kpi-value" id="kpiHeld">&mdash;</p><p class="kpi-note">value model &middot; odds model</p></div>
-    <div class="kpi"><p class="kpi-label">WORTH FARMING</p><p class="kpi-value" id="kpiFarm">&mdash;</p><p class="kpi-note">farm verdict net $/hour &gt; 0</p></div>
-    <div class="kpi"><p class="kpi-label">WATCHLIST</p><p class="kpi-value" id="kpiWatch">&mdash;</p><p class="kpi-note">covered</p></div>
-  </section>
-  <div class="masthead">
-    <div>
-      <p class="kicker">TOKEN RADAR &middot; FIELD MANUAL</p>
-      <h1>Pre-token protocols, ranked by fitted implied value.</h1>
-      <p class="rule-line">Ranking rule: implied value = TVL &times; fitted base (category median mcap/TVL, or the fitted size curve where a category has fewer than 3 comps) &times; growth &times; maturity &times; chain &times; size. Base clamped 0.05&ndash;0.80. Every term is fitted to this snapshot, not set by hand.</p>
-    </div>
-    <div class="specbox" id="specbox">
-      <p class="spec-title">SPEC &mdash; MODEL RADAR-4</p>
-      <p>Snapshot: DefiLlama, as of <span data-f="asof">&mdash;</span>. Floor $50M. Watchlist 40.</p>
-      <p>Rows: <span data-f="rows">&mdash;</span> ranked (watchlist <span data-f="watch">&mdash;</span> + below floor <span data-f="below">&mdash;</span>).</p>
-      <p>Size curve: log mcap = <span data-f="a">&mdash;</span> + <span data-f="b">&mdash;</span> &middot; log TVL, R&sup2; <span data-f="r2">&mdash;</span>, fitted on <span data-f="comps">&mdash;</span> token-bearing comps.</p>
-      <p>Live tokens: top <span data-f="live">&mdash;</span> by market cap, shown apart, never ranked.</p>
-    </div>
-  </div>
-  <p class="evidence" id="evidence">Self-check: loading model evidence&hellip;</p>
-  <div class="audit">
-    <section class="valid">
-      <h2>VALIDATION &mdash; FITTED VS HELD-OUT</h2>
-      <table class="mini">
-        <thead><tr><th>METRIC</th><th>FITTED / IN-SAMPLE</th><th>HELD-OUT</th></tr></thead>
-        <tbody id="validBody"></tbody>
-      </table>
-      <p class="fine">Held-out: every 5th slug / record, two offsets. In-sample flatters the model &mdash; held-out is the honest column.</p>
-    </section>
-    <section class="ledger-sec">
-      <h2>LEDGER &mdash; ALL 758 PROTOCOLS ACCOUNTED FOR</h2>
-      <table class="mini" id="ledgerTable"></table>
-    </section>
-  </div>
-  <p class="warn">Implied value is a fitted ordering, not a price. &ldquo;Records no token&rdquo; is the snapshot&rsquo;s claim, not proof. Odds are a proxy, not a forecast.</p>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span><a href="#/">Token Radar</a><span class="model">radar-5</span></div>
+  <nav class="nav">
+    <a href="#/" data-nav="board">Board</a>
+    <a href="#/farm" data-nav="farm">Farm now</a>
+    <a href="#/method" data-nav="method">Method</a>
+  </nav>
+  <div class="snap">Snapshot 2026-11-14 · DefiLlama · 758 protocols</div>
 </header>
-<main>
-  <div class="controls">
-    <label>SEARCH <input id="q" type="search" placeholder="name or slug" autocomplete="off"></label>
-    <label>CATEGORY <select id="cat"><option value="">All categories</option></select></label>
-    <label>MIN TVL <select id="minTvl"><option value="0">Any</option><option value="50000000">$50M</option><option value="100000000">$100M</option><option value="250000000">$250M</option><option value="1000000000">$1B</option></select></label>
-    <button id="liveBtn" type="button">SHOW LIVE TOKENS</button>
-    <span id="count" class="count"></span>
-  </div>
-  <section id="detail" class="detail" aria-live="polite"><p class="detail-empty">Click a row for its field sheet: model breakdown, launch odds, and the costed farm plan with its $/hour verdict.</p></section>
-  <table id="board">
-    <thead><tr>
-      <th data-k="rank">RANK</th><th data-k="name">PROTOCOL</th><th data-k="category">CATEGORY</th>
-      <th>CHAINS</th><th data-k="tvl">TVL $</th><th data-k="change">7D %</th><th data-k="age">AGE D</th>
-      <th data-k="odds">ODDS</th><th data-k="implied">IMPLIED $</th><th data-k="net">NET $/HR</th>
-    </tr></thead>
-    <tbody></tbody>
-  </table>
-  <p class="table-note" id="tableNote">Click a column heading to sort. Click a row for its field sheet.</p>
-</main>
-<footer>
-  <p><strong>FIELD NOTES &mdash; ASSUMPTIONS, STATED PLAINLY.</strong> Gas per transaction (assumed, not measured): Ethereum $8.00, Arbitrum $0.50, Base $0.30, Solana $0.05, BNB Chain $0.30, other chains $1.00. Test deposits are recoverable and are not counted as cost; only gas and fees are. Expected value = odds &times; implied value &times; 0.0001 (a 1-basis-point capture share for a single farmer). Net $/hour = (expected value &minus; total cost) / total hours. A negative verdict is an honest verdict.</p>
-  <p>Odds: logistic regression on log10(TVL), age in years, 7-day change, chain count. Launched class = the 128 token-bearing comps; not-launched class = the strict pre-token pool. Standardised on the training set; 2,000 gradient-descent steps at learning rate 0.1 from zero weights. Held-out on every 5th record.</p>
-  <p>USDD is a stablecoin (CDP, $1.05B TVL). A launch there would be a governance token, not a new stablecoin. It is ranked because it is on the watchlist; its field sheet says so.</p>
-  <p>Token Radar, model radar-4. Snapshot: DefiLlama, as of 2026-11-14, 758 protocols. This entry&rsquo;s implied values are its own claim, never the bounty&rsquo;s.</p>
+<main id="view"></main>
+<footer class="foot">
+  <p>An implied value is this board's own claim, never a promise a token will exist. No token means
+  DefiLlama records none; it is not a promise one is coming. Not financial advice. Every coefficient
+  is fitted on this snapshot and tested held-out; the odds are the peers' record, not a forecast.</p>
 </footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
