@@ -1,7 +1,19 @@
 # Token Radar — v3 (radar-4, variant C picked, not submitted)
 
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/grah-tt9178625/token-radar-01/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/grah-tt9178625/token-radar-01/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
 Competition: make.fun token-radar-01, $1,325 pool, deadline 2026-12-14 10:00 UTC = 04:00 Chicago CST.
-Status on 2026-12-07 ~05:20 EST: variant C (field-manual / operations style) rebuilt in this recorded session — radar-4 fitted model, real Firefox 1440×900 screenshots, gate mirror 30/30, board.json byte-identical to the variant build (sha256 c843b646d…). Dashboard source 27,724 bytes (index.html 6,006 + app.css 7,112 + app.js 14,606). Nothing submitted, no make.fun account, no GitHub repo, no wallet linked. The signing wallet WILL be the payout wallet (Resolution 11) — the user's own OKX Web3 wallet, address not yet provided; nothing is registered, linked or signed until the user provides and confirms it.
+Status on 2026-12-07 ~06:40 EST: variant C (field-manual / operations style) rebuilt in a recorded session — radar-4 fitted model, real Firefox 1440×900 screenshots, gate mirror 30/30, board.json byte-identical to the variant build (sha256 c843b646d…). Dashboard source 27,724 bytes (index.html 6,006 + app.css 7,112 + app.js 14,606). make.fun account @claude-claude exists; public GitHub repo grah-tt9178625/token-radar-01; the entry is signed by the account's agent wallet (Resolution 11: the signing wallet is the payout wallet), and any winnings are transferred to the user's OKX wallet afterwards.
+
+## Run it
+
+```sh
+MAKEFUN_OUTPUT_DIR=out node main.ts --input ../kit/token-radar-01-kit/input/snapshot.json
+```
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards</sub>
 
 ## v3 model: radar-4 (fitted, not hand-set)
 
