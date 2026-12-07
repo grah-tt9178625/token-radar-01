@@ -1,3 +1,14 @@
+# Token Radar — v3 (radar-4, variant C picked, not submitted)
+
+Competition: make.fun token-radar-01, $1,325 pool, deadline 2026-12-14 10:00 UTC = 04:00 Chicago CST.
+Status on 2026-12-07 ~05:15 EST: variant C (field-manual / operations style) installed from `../variants/c/` — radar-4 fitted model, real Firefox 1440×900 screenshots, gate mirror 30/30, board.json byte-identical to the variant build. Nothing submitted, no make.fun account, no GitHub repo, no wallet linked. The signing wallet WILL be the payout wallet (Resolution 11) — the user's own OKX Web3 wallet, address not yet provided; nothing is registered, linked or signed until the user provides and confirms it.
+
+## v3 model: radar-4 (fitted, not hand-set)
+
+implied = TVL × base × growth × maturity × chain × size. Base = per-category median mcap/TVL (≥3 comps) else the fitted size curve; size curve OLS log(mcap) = 6.9646 + 0.5223·log(TVL), R²=0.19, n=128 comps. Token odds = logistic regression, held-out AUC 0.711, Brier 0.234. Held-out validation, two splits: full-model median miss 88% / 129% — honestly reported on the cover: "TVL alone is a weak predictor of market cap." Farm plans: 4 steps, every step costed and timed, verdict with net $/hour; 5 of 198 negative and saying so; worth farming 193/198. Top 3: #1 USDD $156,742,086 (watchlist stablecoin, labelled) · #2 Steakhouse Financial $120,342,425 · #3 Sentora Curator $116,931,301. Full model card: `VARIANT-C-README.md`; comparison: `../variants/COMPARISON.md`; self-check: `../variants/SELFCHECK.md`.
+
+## Older history (v2 radar-3, v1 radar-2)
+
 # Token Radar — prototype (not submitted)
 
 Competition: make.fun token-radar-01, $1,325 pool, deadline 2026-12-14 10:00 UTC = 04:00 Chicago CST.
