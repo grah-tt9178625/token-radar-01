@@ -1,4 +1,4 @@
-// Token Radar prototype, model radar-2-comps (Node 22, standard library only).
+// Token Radar, model radar-2-comps (Node 22, standard library only).
 // Reads the sealed snapshot, scores pre-token protocols by
 //   implied = TVL x category median mcap/TVL (clamped 0.05-0.80, global median fallback)
 //           x (1 + clamp(change_7d,-60,120)/100 * 0.6) x maturity x chain
