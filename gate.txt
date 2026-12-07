@@ -1,0 +1,32 @@
+PASS  board rows 100-4000 — 198 rows
+PASS  board rows valid (slug, name, rank, implied, farm_steps) — all rows valid
+PASS  ranks exactly 1..N — 1..198
+PASS  implied non-increasing by rank — top 156742086, bottom 561714
+PASS  implied values not all equal — 198 distinct
+PASS  watchlist 40/40 — 40/40
+PASS  farm_steps 3-12 per row, each 20-600 chars — 792 steps checked
+PASS  every verdict carries total cost, total time, EV, net $/hour
+PASS  3 screenshots — 1-board.png, 2-detail.png, 3-filtered.png
+PASS  screenshot 1-board.png <=512KiB, 1440x900, long<=1440 short>=800 — 205.8 KiB, 1440x900
+PASS  screenshot 2-detail.png <=512KiB, 1440x900, long<=1440 short>=800 — 196.5 KiB, 1440x900
+PASS  screenshot 3-filtered.png <=512KiB, 1440x900, long<=1440 short>=800 — 165.4 KiB, 1440x900
+PASS  dashboard total < 65536 bytes — 27724 bytes in 3 files (app.css, app.js, index.html)
+PASS  dashboard has index.html + css + js
+PASS  no http/https in dashboard source — clean
+PASS  dossier.json byte-for-byte == buildDossier output — 804181 bytes
+PASS  dossier <= 1.5 MiB — 785.3 KiB
+PASS  data.js rows == board rows — 198
+PASS  data.js carries in-sample stats for the validation table — full-model in-sample miss 86.0%, odds mean-pred 0.393
+PASS  worth-farming count (net $/hour > 0) — 193 of 198
+PASS  net $/hour == (EV - total cost) / total hours on every row — all 198 rows reconcile
+PASS  dashboard has KPI strip (6 KPIs)
+PASS  dashboard has fitted-vs-held-out validation table
+PASS  dashboard has 758 ledger section with EXCLUDED tags
+PASS  ranked table has NET $/HR column
+PASS  ledger sums to 758 — ranked 198 + token-bearing 128 + mcap<=0 16 + token-recorded 272 + excluded 144
+PASS  RWA rows == 16 (filtered shot)
+PASS  Sentora Curator is a top-10 row (detail shot) — rank 3
+PASS  USDD ranked with stablecoin note in farm plan
+PASS  deterministic: two runs, same bytes — board.json, data.js, dossier.json, dashboard identical
+
+GATE: 30/30 checks passed

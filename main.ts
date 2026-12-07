@@ -1,35 +1,38 @@
-// Token Radar, model radar-4 — FIELD MANUAL variant (Node 22+, standard library only).
+// Token Radar — model radar-4, field-manual edition.
+// Node 22+, standard library only. Deterministic: same input, same bytes.
 //
-// radar-4 changes over radar-3:
-//   - Comps are protocols with mcap_usd > 0 AND tvl_usd > 0 (128). The 16
-//     protocols with mcap 0 or negative are excluded from fitting, not
-//     silently counted (radar-3's truthiness check let a -1 mcap through).
-//   - The size curve is FITTED at runtime: OLS on log(mcap) = a + b*log(tvl)
-//     over the 128 comps. A category with fewer than 3 comps falls back to
-//     the size curve, not to a global median.
-//   - Every term is validated held-out twice (every 5th slug, two offsets),
-//     for the size curve alone and for the full model. The numbers are
-//     printed, however bad they are: TVL alone is a weak predictor of
-//     market cap and the ranking is a fitted ordering, not a price.
-//   - Token odds are a logistic regression fitted at runtime on the peers'
-//     record (token-bearing comps = launched, strict pre-token pool = not
-//     yet launched), scored held-out with AUC and Brier. Odds are a proxy:
-//     how much a protocol resembles launched peers, not a forecast of any
-//     team's plans.
-//   - Farm plans end in a verdict that leads with net $/hour: total cost,
-//     total time, expected value (odds x implied x 0.0001, a 1-basis-point
-//     capture share for a single farmer), and net per hour. A negative
-//     verdict is printed as negative.
-//   - The ledger accounts for all 758 protocols in the snapshot.
+// What radar-4 does differently from the earlier radar-3 build:
+//   * The fitting set is protocols with a strictly positive market cap and
+//     positive TVL (128 of them). The 16 protocols whose recorded market cap
+//     is 0 or negative are left out of the fit entirely; an earlier build let
+//     a -1 market cap slip in because -1 is truthy in JavaScript.
+//   * The size curve is fitted at run time (ordinary least squares on
+//     log market cap against log TVL). A category with fewer than 3 comps
+//     falls back to that curve instead of to a global median.
+//   * Every fitted term is checked held-out twice (every 5th slug, two
+//     offsets), for the size curve alone and for the full model. The
+//     numbers are printed as computed, however bad they look: TVL alone is
+//     a weak predictor of market cap, and the ranking is a fitted ordering,
+//     not a price.
+//   * Launch odds come from a logistic regression fitted at run time on
+//     the peers' own record (token-bearing comps = launched, strict
+//     pre-token pool = not yet launched), scored held-out with AUC and
+//     Brier. Odds are a proxy — how much a protocol resembles launched
+//     peers — not a forecast of any team's plans.
+//   * Every farm plan ends in a verdict that leads with net dollars per
+//     hour: total cost, total time, expected value (odds x implied value x
+//     a 1-basis-point capture share), and net per hour. A negative verdict
+//     is printed as negative.
+//   * The ledger accounts for all 758 protocols in the snapshot.
 //
 // Gas assumptions (assumptions, not measured fees): Ethereum $8/tx,
 // Arbitrum $0.50, Base $0.30, Solana $0.05, BNB Chain $0.30, other $1.00.
 // Test deposits are recoverable and are NOT counted as cost; only gas and
 // fees are. Every step carries its own cost and time.
 //
+// Run: MAKEFUN_OUTPUT_DIR=<dir> node main.ts --input <snapshot.json>
 // Writes board.json, data.js, dashboard/, screenshots/ and dossier.json
-// to MAKEFUN_OUTPUT_DIR. Usage:
-//   MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json>
+// into the output directory.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,59 +40,67 @@ import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
-/** The model's version label: the dashboard names it and the rules quote it. */
 export const MODEL_VERSION = 'radar-4';
 
-/** Growth weight: a hot week moves the value, it does not define it. */
-const GROWTH_WEIGHT = 0.75;
-/** Momentum is clamped to this band before it is weighted. */
-const GROWTH_FLOOR = -60;
-const GROWTH_CAP = 80;
-/** TVL-size bonus thresholds in whole dollars. */
-const SIZE_BIG_TVL = 1_000_000_000;
-const SIZE_MID_TVL = 250_000_000;
-/** Base multiple is clamped to this band, category median or size curve alike. */
-const BASE_MIN = 0.05;
-const BASE_MAX = 0.80;
-/** A category needs this many comps before its own median is trusted. */
-const CAT_MIN_COMPS = 3;
-/** A single farmer's capture share, in implied value: 1 basis point. */
-const CAPTURE_SHARE = 0.0001;
-/** Rows on the board below the watchlist: the 158 highest-TVL pre-token. */
-const BELOW_FLOOR_ROWS = 158;
-/** Live tokens shown apart from the board, never ranked as launches. */
-const LIVE_ROWS = 12;
+// ---- tuning constants (the model structure; the numbers are fitted) ----
+const CFG = {
+  growthWeight: 0.75,        // how much a hot week moves the value
+  growthLo: -60, growthHi: 80, // momentum clamp, in percent
+  bigTvl: 1_000_000_000, midTvl: 250_000_000, // size-bonus thresholds
+  bigBonus: 1.05, midBonus: 1.02,
+  baseLo: 0.05, baseHi: 0.80, // clamp on the base multiple
+  minCompsPerCategory: 3,    // below this, the size curve is used
+  captureShare: 0.0001,      // one farmer's share of implied value (1 bp)
+  belowFloorRows: 158,       // pre-token rows under the watchlist
+  liveRows: 12,              // live tokens shown apart, never ranked
+  gdSteps: 2000, gdRate: 0.1, // logistic-regression gradient descent
+  holdoutMod: 5,             // every 5th slug/record is held out
+};
 
-type P = { slug: string; name: string; category: string | null; chains: string[]; tvl_usd: number; change_7d: number | null; mcap_usd: number | null; listed_at: string | null; gecko_id: string | null; symbol: string | null };
+type Proto = {
+  slug: string; name: string; category: string | null; chains: string[];
+  tvl_usd: number; change_7d: number | null; mcap_usd: number | null;
+  listed_at: string | null; gecko_id: string | null; symbol: string | null;
+};
 
-function arg(n: string, f: string): string { const i = process.argv.indexOf(`--${n}`); return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1]! : f; }
-
-const inputArg = arg('input', '/input');
-const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
-if (!existsSync(inputFile)) { process.stderr.write(`no snapshot at ${inputFile}\n`); process.exit(2); }
-
-const snap = JSON.parse(readFileSync(inputFile, 'utf8'));
-const protocols = snap.protocols as P[];
-const asOfMs = new Date(snap.as_of + 'T00:00:00Z').getTime();
-const watch = new Set<string>(snap.watchlist as string[]);
-
-const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
-function median(v: number[]): number { const s = [...v].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; }
-function ageDays(p: P): number | null {
-  if (!p.listed_at) return null;
-  return Math.max(0, Math.floor((asOfMs - new Date(p.listed_at + 'T00:00:00Z').getTime()) / 86400000));
+function flag(name: string, fallback: string): string {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1]! : fallback;
 }
-const money = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
 
-// ---------------------------------------------------------------- comps and the size curve
+const inputPath = (() => {
+  const a = flag('input', '/input');
+  return a.endsWith('.json') ? a : join(a, 'snapshot.json');
+})();
+if (!existsSync(inputPath)) { process.stderr.write(`no snapshot at ${inputPath}\n`); process.exit(2); }
 
-/** Token-bearing comps: mcap strictly positive and TVL positive. 128 of them. */
+const snap = JSON.parse(readFileSync(inputPath, 'utf8'));
+const protocols = snap.protocols as Proto[];
+const asOf = new Date(snap.as_of + 'T00:00:00Z').getTime();
+const watchlist = new Set<string>(snap.watchlist as string[]);
+
+// ---- small numeric helpers ----
+const clampNum = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+function medianOf(values: number[]): number {
+  const s = [...values].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+}
+function daysSinceListed(p: Proto): number | null {
+  if (!p.listed_at) return null;
+  return Math.max(0, Math.floor((asOf - new Date(p.listed_at + 'T00:00:00Z').getTime()) / 86400000));
+}
+const usd = (n: number): string => '$' + Math.round(n).toLocaleString('en-US');
+const two = (n: number): string => n.toFixed(2);
+
+// ---- fitting set: token-bearing comps, slug-sorted for determinism ----
+const bySlug = (a: Proto, b: Proto): number => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0);
 const comps = protocols
   .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0)
-  .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  .sort(bySlug);
 
-/** OLS on log(mcap) = a + b * log(tvl). Returns a, b, R2. */
-function ols(xs: number[], ys: number[]): { a: number; b: number; r2: number } {
+// ---- the size curve: OLS on log(mcap) = a + b * log(tvl) ----
+function fitLine(xs: number[], ys: number[]): { a: number; b: number; r2: number } {
   const n = xs.length;
   const mx = xs.reduce((s, x) => s + x, 0) / n;
   const my = ys.reduce((s, y) => s + y, 0) / n;
@@ -101,94 +112,88 @@ function ols(xs: number[], ys: number[]): { a: number; b: number; r2: number } {
   for (let i = 0; i < n; i++) ssr += (ys[i]! - (a + b * xs[i]!)) ** 2;
   return { a, b, r2: 1 - ssr / sst };
 }
+const curve = fitLine(comps.map((p) => Math.log(p.tvl_usd)), comps.map((p) => Math.log(p.mcap_usd!)));
 
-const sizeCurve = ols(comps.map((p) => Math.log(p.tvl_usd)), comps.map((p) => Math.log(p.mcap_usd!)));
-
-/** Category medians of mcap/TVL among comps, with comp counts. */
-function catMedians(list: P[]): Map<string, { med: number; n: number }> {
-  const byCat = new Map<string, number[]>();
+// ---- per-category medians of mcap/TVL among the comps ----
+function categoryMedians(list: Proto[]): Map<string, { med: number; n: number }> {
+  const buckets = new Map<string, number[]>();
   for (const p of list) {
-    const r = p.mcap_usd! / p.tvl_usd;
-    if (!byCat.has(p.category ?? '')) byCat.set(p.category ?? '', []);
-    byCat.get(p.category ?? '')!.push(r);
+    const key = p.category ?? '';
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(p.mcap_usd! / p.tvl_usd);
   }
   const out = new Map<string, { med: number; n: number }>();
-  for (const [c, vals] of byCat) out.set(c, { med: median(vals), n: vals.length });
+  for (const [c, vals] of buckets) out.set(c, { med: medianOf(vals), n: vals.length });
   return out;
 }
-const catMed = catMedians(comps);
+const medians = categoryMedians(comps);
 
-/** The base multiple for a protocol: its category median when the category
- *  has enough comps, else the fitted size curve's implied mcap/TVL ratio.
- *  Either way clamped to [0.05, 0.80]. */
-function baseFor(p: P, medians: Map<string, { med: number; n: number }>, curve: { a: number; b: number }): { base: number; source: string } {
-  const c = medians.get(p.category ?? '');
-  if (c && c.n >= CAT_MIN_COMPS) return { base: clamp(c.med, BASE_MIN, BASE_MAX), source: 'category median' };
-  const ratio = Math.exp(curve.a + curve.b * Math.log(p.tvl_usd)) / p.tvl_usd;
-  return { base: clamp(ratio, BASE_MIN, BASE_MAX), source: 'size curve' };
+// The base multiple: the category median where the category has enough
+// comps, otherwise the fitted size curve's implied mcap/TVL ratio.
+// Either way clamped to [0.05, 0.80].
+function baseMultiple(p: Proto, med: Map<string, { med: number; n: number }>, fit: { a: number; b: number }): { value: number; source: string } {
+  const entry = med.get(p.category ?? '');
+  if (entry && entry.n >= CFG.minCompsPerCategory) return { value: clampNum(entry.med, CFG.baseLo, CFG.baseHi), source: 'category median' };
+  const ratio = Math.exp(fit.a + fit.b * Math.log(p.tvl_usd)) / p.tvl_usd;
+  return { value: clampNum(ratio, CFG.baseLo, CFG.baseHi), source: 'size curve' };
 }
 
-function growthPct(p: P): number {
-  return clamp(typeof p.change_7d === 'number' ? p.change_7d : 0, GROWTH_FLOOR, GROWTH_CAP);
+function weeklyGrowth(p: Proto): number {
+  return clampNum(typeof p.change_7d === 'number' ? p.change_7d : 0, CFG.growthLo, CFG.growthHi);
 }
 
-/** The full radar-4 value model, given fitted pieces (so held-out runs can
- *  pass train-only fits). Returns the implied value and every term. */
-function score(p: P, medians: Map<string, { med: number; n: number }>, curve: { a: number; b: number }): {
+// The full radar-4 value model. The fitted pieces are parameters so the
+// held-out runs can pass in train-only fits.
+function valueModel(p: Proto, med: Map<string, { med: number; n: number }>, fit: { a: number; b: number }): {
   implied: number; base: number; baseSource: string; growth: number; growthMult: number;
   maturityMult: number; chainMult: number; sizeBonus: number; age: number | null;
 } {
-  const { base, source } = baseFor(p, medians, curve);
-  const g = growthPct(p);
-  const gm = 1 + (g / 100) * GROWTH_WEIGHT;
-  const age = ageDays(p);
-  const mm = 0.6 + (Math.min(age ?? 365, 1095) / 1095) * 0.4;
-  const chm = 1 + 0.02 * Math.min(Math.max(p.chains.length - 1, 0), 3);
-  const sb = p.tvl_usd >= SIZE_BIG_TVL ? 1.05 : p.tvl_usd >= SIZE_MID_TVL ? 1.02 : 1;
-  const implied = Math.max(1, Math.round(p.tvl_usd * base * gm * mm * chm * sb));
-  return { implied, base, baseSource: source, growth: g, growthMult: gm, maturityMult: mm, chainMult: chm, sizeBonus: sb, age };
+  const { value: base, source } = baseMultiple(p, med, fit);
+  const g = weeklyGrowth(p);
+  const growthMult = 1 + (g / 100) * CFG.growthWeight;
+  const age = daysSinceListed(p);
+  const maturityMult = 0.6 + (Math.min(age ?? 365, 1095) / 1095) * 0.4;
+  const chainMult = 1 + 0.02 * Math.min(Math.max(p.chains.length - 1, 0), 3);
+  const sizeBonus = p.tvl_usd >= CFG.bigTvl ? CFG.bigBonus : p.tvl_usd >= CFG.midTvl ? CFG.midBonus : 1;
+  const implied = Math.max(1, Math.round(p.tvl_usd * base * growthMult * maturityMult * chainMult * sizeBonus));
+  return { implied, base, baseSource: source, growth: g, growthMult, maturityMult, chainMult, sizeBonus, age };
 }
 
-// ---------------------------------------------------------------- held-out validation
-
-/** Held-out check on one offset: every 5th slug, test indices i % 5 == offset.
- *  Fits the size curve and the category medians on the TRAIN comps only. */
-function heldOut(offset: number): { sizeErr: number; sizeBias: number; fullErr: number; fullBias: number; n: number } {
-  const test = comps.filter((_, i) => i % 5 === offset);
-  const train = comps.filter((_, i) => i % 5 !== offset);
-  const curve = ols(train.map((p) => Math.log(p.tvl_usd)), train.map((p) => Math.log(p.mcap_usd!)));
-  const medians = catMedians(train);
+// ---- held-out validation: every 5th slug, two offsets, train-only fits ----
+function heldOutValue(offset: number): { sizeErr: number; sizeBias: number; fullErr: number; fullBias: number; n: number } {
+  const test = comps.filter((_, i) => i % CFG.holdoutMod === offset);
+  const train = comps.filter((_, i) => i % CFG.holdoutMod !== offset);
+  const trainCurve = fitLine(train.map((p) => Math.log(p.tvl_usd)), train.map((p) => Math.log(p.mcap_usd!)));
+  const trainMedians = categoryMedians(train);
   const sizeErrs: number[] = []; const sizeBias: number[] = [];
   const fullErrs: number[] = []; const fullBias: number[] = [];
   for (const p of test) {
-    const sizePred = Math.exp(curve.a + curve.b * Math.log(p.tvl_usd));
+    const sizePred = Math.exp(trainCurve.a + trainCurve.b * Math.log(p.tvl_usd));
     sizeErrs.push(Math.abs(sizePred - p.mcap_usd!) / p.mcap_usd!);
     sizeBias.push(Math.log(sizePred / p.mcap_usd!));
-    const fullPred = score(p, medians, curve).implied;
+    const fullPred = valueModel(p, trainMedians, trainCurve).implied;
     fullErrs.push(Math.abs(fullPred - p.mcap_usd!) / p.mcap_usd!);
     fullBias.push(Math.log(fullPred / p.mcap_usd!));
   }
-  return { sizeErr: median(sizeErrs), sizeBias: median(sizeBias), fullErr: median(fullErrs), fullBias: median(fullBias), n: test.length };
+  return { sizeErr: medianOf(sizeErrs), sizeBias: medianOf(sizeBias), fullErr: medianOf(fullErrs), fullBias: medianOf(fullBias), n: test.length };
 }
-const held0 = heldOut(0);
-const held1 = heldOut(1);
+const held0 = heldOutValue(0);
+const held1 = heldOutValue(1);
 
-// ---------------------------------------------------------------- token odds (logistic regression)
+// ---- the strict pre-token pool ----
+const wrappedWord = /\b(wrapped|staked|staking)\b/i;
+const exchangeNames = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
+const versionedName = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+const excludedCategories = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
+const hasNoToken = (p: Proto): boolean => p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
+const inPool = (p: Proto): boolean =>
+  hasNoToken(p) && !excludedCategories.has(p.category ?? '') && !wrappedWord.test(p.name) &&
+  !exchangeNames.some((e) => p.name.startsWith(e)) && !versionedName.test(p.name);
+const pool = protocols.filter(inPool);
 
-/** Strict pre-token pool: no token on record, and not a wrapped, bridged,
- *  staked, exchange or versioned product. */
-const wrappedRe = /\b(wrapped|staked|staking)\b/i;
-const exchNames = ['Binance', 'Coinbase', 'Bybit', 'Kraken', 'Bitget', 'OKX', 'Bitfinex', 'Gemini'];
-const versionedRe = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
-const excludedCats = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
-const isPreToken = (p: P): boolean => p.mcap_usd === null && p.gecko_id === null && p.symbol === null;
-const isPool = (p: P): boolean =>
-  isPreToken(p) && !excludedCats.has(p.category ?? '') && !wrappedRe.test(p.name) &&
-  !exchNames.some((e) => p.name.startsWith(e)) && !versionedRe.test(p.name);
-const pool = protocols.filter(isPool);
-
-function oddsFeatures(p: P): number[] {
-  const age = ageDays(p);
+// ---- launch odds: logistic regression on the peers' record ----
+function oddsInputs(p: Proto): number[] {
+  const age = daysSinceListed(p);
   return [
     Math.log10(p.tvl_usd),
     (age ?? 365) / 365.25,
@@ -197,31 +202,31 @@ function oddsFeatures(p: P): number[] {
   ];
 }
 
-type OddsRec = { slug: string; x: number[]; y: number };
-const oddsRecs: OddsRec[] = [
-  ...comps.map((p) => ({ slug: p.slug, x: oddsFeatures(p), y: 1 })),
-  ...pool.map((p) => ({ slug: p.slug, x: oddsFeatures(p), y: 0 })),
+type OddsRow = { slug: string; x: number[]; y: number };
+const oddsRows: OddsRow[] = [
+  ...comps.map((p) => ({ slug: p.slug, x: oddsInputs(p), y: 1 })),
+  ...pool.map((p) => ({ slug: p.slug, x: oddsInputs(p), y: 0 })),
 ].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
 
-/** Logistic regression: gradient descent, 2000 iterations, lr 0.1, from zero
- *  weights, features standardised on the training set. Deterministic. */
-function fitLogistic(train: OddsRec[]): { predict: (x: number[]) => number } {
+// Gradient descent, 2000 steps at learning rate 0.1, from zero weights,
+// features standardised on the training set. Fully deterministic.
+function fitOdds(train: OddsRow[]): { predict: (x: number[]) => number } {
   const d = 4;
   const mu = [0, 0, 0, 0];
   for (const r of train) for (let j = 0; j < d; j++) mu[j]! += r.x[j]! / train.length;
   const sd = [0, 0, 0, 0];
   for (const r of train) for (let j = 0; j < d; j++) sd[j]! += (r.x[j]! - mu[j]!) ** 2 / train.length;
   for (let j = 0; j < d; j++) sd[j] = Math.sqrt(sd[j]!) || 1;
-  const w = [0, 0, 0, 0, 0]; // bias + 4 weights
-  for (let it = 0; it < 2000; it++) {
-    const g = [0, 0, 0, 0, 0];
+  const w = [0, 0, 0, 0, 0]; // bias + one weight per feature
+  for (let step = 0; step < CFG.gdSteps; step++) {
+    const grad = [0, 0, 0, 0, 0];
     for (const r of train) {
       const xs = [1, ...r.x.map((v, j) => (v - mu[j]!) / sd[j]!)];
       const z = w.reduce((s, wi, j) => s + wi * xs[j]!, 0);
       const pr = z > 500 ? 1 : 1 / (1 + Math.exp(-z));
-      for (let j = 0; j < 5; j++) g[j]! += (pr - r.y) * xs[j]!;
+      for (let j = 0; j < 5; j++) grad[j]! += (pr - r.y) * xs[j]!;
     }
-    for (let j = 0; j < 5; j++) w[j]! -= 0.1 * g[j]! / train.length;
+    for (let j = 0; j < 5; j++) w[j]! -= CFG.gdRate * grad[j]! / train.length;
   }
   return {
     predict: (x: number[]): number => {
@@ -232,156 +237,163 @@ function fitLogistic(train: OddsRec[]): { predict: (x: number[]) => number } {
   };
 }
 
-/** AUC by the rank (Mann-Whitney) method; Brier is mean squared error. */
-function auc(y: number[], pr: number[]): number {
+// AUC by the rank (Mann-Whitney) method; Brier is the mean squared error.
+function aucScore(y: number[], pr: number[]): number {
   const pos = pr.filter((_, i) => y[i] === 1);
   const neg = pr.filter((_, i) => y[i] === 0);
-  let c = 0;
-  for (const a of pos) for (const b of neg) c += a > b ? 1 : a === b ? 0.5 : 0;
-  return c / (pos.length * neg.length);
+  let concordant = 0;
+  for (const a of pos) for (const b of neg) concordant += a > b ? 1 : a === b ? 0.5 : 0;
+  return concordant / (pos.length * neg.length);
 }
-function brier(y: number[], pr: number[]): number {
+function brierScore(y: number[], pr: number[]): number {
   return y.reduce((s, yi, i) => s + (pr[i]! - yi) ** 2, 0) / y.length;
 }
-function scoreOdds(testIdx: (i: number) => boolean): { auc: number; brier: number; meanPred: number; actualRate: number; n: number } {
-  const train = oddsRecs.filter((_, i) => !testIdx(i));
-  const test = oddsRecs.filter((_, i) => testIdx(i));
-  const m = fitLogistic(train);
-  const pr = test.map((r) => m.predict(r.x));
+function oddsHeldOut(isTest: (i: number) => boolean): { auc: number; brier: number; meanPred: number; actualRate: number; n: number } {
+  const train = oddsRows.filter((_, i) => !isTest(i));
+  const test = oddsRows.filter((_, i) => isTest(i));
+  const model = fitOdds(train);
+  const pr = test.map((r) => model.predict(r.x));
   const y = test.map((r) => r.y);
-  return { auc: auc(y, pr), brier: brier(y, pr), meanPred: pr.reduce((s, v) => s + v, 0) / pr.length, actualRate: y.reduce((s, v) => s + v, 0) / y.length, n: test.length };
+  return { auc: aucScore(y, pr), brier: brierScore(y, pr), meanPred: pr.reduce((s, v) => s + v, 0) / pr.length, actualRate: y.reduce((s, v) => s + v, 0) / y.length, n: test.length };
 }
-const oddsHeld0 = scoreOdds((i) => i % 5 === 0);
-const oddsHeld1 = scoreOdds((i) => i % 5 === 1);
-const oddsFull = fitLogistic(oddsRecs);
+const oddsH0 = oddsHeldOut((i) => i % CFG.holdoutMod === 0);
+const oddsH1 = oddsHeldOut((i) => i % CFG.holdoutMod === 1);
+const oddsModel = fitOdds(oddsRows);
 const oddsInSample = (() => {
-  const pr = oddsRecs.map((r) => oddsFull.predict(r.x));
-  const y = oddsRecs.map((r) => r.y);
-  return { auc: auc(y, pr), brier: brier(y, pr) };
+  const pr = oddsRows.map((r) => oddsModel.predict(r.x));
+  const y = oddsRows.map((r) => r.y);
+  return { auc: aucScore(y, pr), brier: brierScore(y, pr) };
 })();
-const oddsBySlug = new Map<string, number>(oddsRecs.map((r) => [r.slug, oddsFull.predict(r.x)]));
+const oddsFor = new Map<string, number>(oddsRows.map((r) => [r.slug, oddsModel.predict(r.x)]));
 
-// In-sample (fitted) checks, for the validation table: the same metrics as
-// held-out, scored on the comps/records the model was fitted to. In-sample
-// always flatters the model; the held-out column is the honest one.
-const inSample = (() => {
+// In-sample value checks, for the validation table: the same metrics as
+// held-out, scored on the comps the model was fitted to. In-sample always
+// flatters the model; the held-out column is the honest one.
+const fitted = (() => {
   const sizeErrs: number[] = []; const sizeBias: number[] = [];
   const fullErrs: number[] = []; const fullBias: number[] = [];
   for (const p of comps) {
-    const sizePred = Math.exp(sizeCurve.a + sizeCurve.b * Math.log(p.tvl_usd));
+    const sizePred = Math.exp(curve.a + curve.b * Math.log(p.tvl_usd));
     sizeErrs.push(Math.abs(sizePred - p.mcap_usd!) / p.mcap_usd!);
     sizeBias.push(Math.log(sizePred / p.mcap_usd!));
-    const fullPred = score(p, catMed, sizeCurve).implied;
+    const fullPred = valueModel(p, medians, curve).implied;
     fullErrs.push(Math.abs(fullPred - p.mcap_usd!) / p.mcap_usd!);
     fullBias.push(Math.log(fullPred / p.mcap_usd!));
   }
-  const pr = oddsRecs.map((r) => oddsFull.predict(r.x));
+  const pr = oddsRows.map((r) => oddsModel.predict(r.x));
   return {
-    size_curve_median_abs_error: +median(sizeErrs).toFixed(4),
-    size_curve_log_bias: +median(sizeBias).toFixed(2),
-    full_model_median_abs_error: +median(fullErrs).toFixed(4),
-    full_model_log_bias: +median(fullBias).toFixed(2),
+    size_curve_median_abs_error: +medianOf(sizeErrs).toFixed(4),
+    size_curve_log_bias: +medianOf(sizeBias).toFixed(2),
+    full_model_median_abs_error: +medianOf(fullErrs).toFixed(4),
+    full_model_log_bias: +medianOf(fullBias).toFixed(2),
     odds_mean_predicted: +(pr.reduce((s, v) => s + v, 0) / pr.length).toFixed(3),
-    odds_actual_rate: +(oddsRecs.reduce((s, r) => s + r.y, 0) / oddsRecs.length).toFixed(3),
+    odds_actual_rate: +(oddsRows.reduce((s, r) => s + r.y, 0) / oddsRows.length).toFixed(3),
   };
 })();
 
-// ---------------------------------------------------------------- board selection
-
-const watchRows = protocols.filter((p) => watch.has(p.slug));
+// ---- board selection: the watchlist plus the 158 highest-TVL pre-token ----
+const watchRows = protocols.filter((p) => watchlist.has(p.slug));
 const belowFloor = pool
-  .filter((p) => !watch.has(p.slug))
+  .filter((p) => !watchlist.has(p.slug))
   .sort((a, b) => b.tvl_usd - a.tvl_usd)
-  .slice(0, BELOW_FLOOR_ROWS);
+  .slice(0, CFG.belowFloorRows);
 const selected = [...watchRows, ...belowFloor];
 
-// ---------------------------------------------------------------- farm plans (costed verdicts)
-
-/** Gas for one transaction on a chain, in whole dollars (assumption). */
+// ---- farm plans: costed verdicts ----
+// Gas for one transaction on a chain, in whole dollars (assumption).
 const GAS: Record<string, number> = { Ethereum: 8, Arbitrum: 0.5, Base: 0.3, Solana: 0.05, 'BNB Chain': 0.3 };
-const gasFor = (chain: string): number => GAS[chain] ?? 1;
-const fmt2 = (n: number): string => n.toFixed(2);
-const fmtHrs = (mins: number): string => (mins / 60).toFixed(2);
+const gasOn = (chain: string): number => GAS[chain] ?? 1;
+const hoursOf = (mins: number): string => (mins / 60).toFixed(2);
 
-function verdict(p: P, odds: number, implied: number, totalCost: number, totalMins: number): string {
-  const ev = odds * implied * CAPTURE_SHARE;
-  const hrs = totalMins / 60;
-  const net = (ev - totalCost) / hrs;
+type Plan = { steps: string[]; cost: number; minutes: number };
+
+function verdictText(odds: number, implied: number, cost: number, minutes: number): string {
+  const ev = odds * implied * CFG.captureShare;
+  const net = (ev - cost) / (minutes / 60);
   const call = net >= 0
     ? 'Positive on expectation: the plan pays for its gas at these odds.'
     : 'Negative on expectation: at these odds the plan does not pay for its gas — run it only if you want the position itself, not the airdrop.';
-  return `VERDICT — Net $${fmt2(net)}/hour. Total cost $${fmt2(totalCost)} (gas and fees only; test deposits are recoverable and are not counted as cost). Total time ${fmtHrs(totalMins)} hours. Expected value $${fmt2(ev)} = odds ${odds.toFixed(3)} x implied value ${money(implied)} x 0.0001 capture share. ${call}`;
+  return `VERDICT — Net $${two(net)}/hour. Total cost $${two(cost)} (gas and fees only; test deposits are recoverable and are not counted as cost). Total time ${hoursOf(minutes)} hours. Expected value $${two(ev)} = odds ${odds.toFixed(3)} x implied value ${usd(implied)} x 0.0001 capture share. ${call}`;
 }
 
-function farm(p: P, odds: number, implied: number): string[] {
+// Plan economics, by protocol kind: the gas cost and the clock time the
+// plan takes. Steps 1-3 are concrete actions; step 4 is the verdict.
+function farmPlan(p: Proto, odds: number, implied: number): Plan {
   const chain = p.chains[0] ?? 'Ethereum';
-  const g = gasFor(chain);
-  const gStr = `$${fmt2(g)}`;
+  const g = gasOn(chain);
+  const gTxt = `$${two(g)}`;
   if (p.slug === 'usdd') {
     // USDD is a stablecoin: a launch here would be a governance token,
-    // not a new stablecoin. Its plan says so up front.
-    const cost = 2 * g + 0.5; const mins = 70;
-    return [
-      `USDD is a stablecoin, not a plain DeFi protocol: a launch here would be a governance token, not a new stablecoin. Read the USDD docs and confirm the mint and redeem path on ${chain} before touching it. Cost: $0. Time: 20 minutes.`,
-      `Mint or swap a $20-50 test amount of USDD on ${chain}, then redeem it to prove the peg path works both ways. Cost: ${gStr} gas. Time: 20 minutes.`,
-      `Use USDD once in its core CDP function with a small position; record the fee and the time the round trip takes. Cost: ${gStr} gas + about $0.50 in fees. Time: 30 minutes.`,
-      verdict(p, odds, implied, cost, mins),
-    ];
+    // not a new stablecoin. The plan says so up front.
+    const cost = 2 * g + 0.5; const minutes = 70;
+    return {
+      cost, minutes,
+      steps: [
+        `USDD is a stablecoin, not a plain DeFi protocol: a launch here would be a governance token, not a new stablecoin. Read the USDD docs and confirm the mint and redeem path on ${chain} before touching it. Cost: $0. Time: 20 minutes.`,
+        `Mint or swap a $20-50 test amount of USDD on ${chain}, then redeem it to prove the peg path works both ways. Cost: ${gTxt} gas. Time: 20 minutes.`,
+        `Use USDD once in its core CDP function with a small position; record the fee and the time the round trip takes. Cost: ${gTxt} gas + about $0.50 in fees. Time: 30 minutes.`,
+        verdictText(odds, implied, cost, minutes),
+      ],
+    };
   }
   if (p.category === 'Dexs') {
-    const cost = 2 * g + 0.25; const mins = 55;
-    return [
-      `Swap $10-25 on ${p.name} (${chain}) to check routing, slippage and the exit path before committing more. Cost: ${gStr} gas + about $0.25 in fees. Time: 10 minutes.`,
-      `Add $50-200 of liquidity to the main ${p.name} pool on ${chain}; check the pool's fee tier and impermanent-loss exposure first. Cost: ${gStr} gas. Time: 30 minutes.`,
-      `Log your volume and pool share weekly in a sheet, and check whether ${p.name} runs a points or rewards program. Cost: $0. Time: 15 minutes.`,
-      verdict(p, odds, implied, cost, mins),
-    ];
+    const cost = 2 * g + 0.25; const minutes = 55;
+    return {
+      cost, minutes,
+      steps: [
+        `Swap $10-25 on ${p.name} (${chain}) to check routing, slippage and the exit path before committing more. Cost: ${gTxt} gas + about $0.25 in fees. Time: 10 minutes.`,
+        `Add $50-200 of liquidity to the main ${p.name} pool on ${chain}; check the pool's fee tier and impermanent-loss exposure first. Cost: ${gTxt} gas. Time: 30 minutes.`,
+        `Log your volume and pool share weekly in a sheet, and check whether ${p.name} runs a points or rewards program. Cost: $0. Time: 15 minutes.`,
+        verdictText(odds, implied, cost, minutes),
+      ],
+    };
   }
   if (p.category === 'Lending') {
-    const cost = 2 * g + 1; const mins = 60;
-    return [
-      `Deposit $50-100 of collateral on ${p.name} (${chain}); confirm the borrow rate and the liquidation threshold before borrowing anything. Cost: ${gStr} gas. Time: 20 minutes.`,
-      `Borrow a small amount against the collateral and repay it the same day to prove the full loop works. Cost: ${gStr} gas + about $1.00 in interest. Time: 30 minutes.`,
-      `Check the health factor and the 7-day TVL trend weekly; set an alert below a health factor of 1.5. Cost: $0. Time: 10 minutes.`,
-      verdict(p, odds, implied, cost, mins),
-    ];
+    const cost = 2 * g + 1; const minutes = 60;
+    return {
+      cost, minutes,
+      steps: [
+        `Deposit $50-100 of collateral on ${p.name} (${chain}); confirm the borrow rate and the liquidation threshold before borrowing anything. Cost: ${gTxt} gas. Time: 20 minutes.`,
+        `Borrow a small amount against the collateral and repay it the same day to prove the full loop works. Cost: ${gTxt} gas + about $1.00 in interest. Time: 30 minutes.`,
+        `Check the health factor and the 7-day TVL trend weekly; set an alert below a health factor of 1.5. Cost: $0. Time: 10 minutes.`,
+        verdictText(odds, implied, cost, minutes),
+      ],
+    };
   }
-  const cost = 2 * g + 0.5; const mins = 70;
-  return [
-    `Read ${p.name}'s docs and confirm the official contract and chain (${chain}) before depositing anything. Cost: $0. Time: 20 minutes.`,
-    `Make a $20-50 test deposit on ${p.name} (${chain}) and withdraw it to prove the exit path works. Cost: ${gStr} gas. Time: 20 minutes.`,
-    `Use the protocol's core function once with a small position; record the fee, slippage and time taken. Cost: ${gStr} gas + about $0.50 in fees. Time: 30 minutes.`,
-    verdict(p, odds, implied, cost, mins),
-  ];
+  const cost = 2 * g + 0.5; const minutes = 70;
+  return {
+    cost, minutes,
+    steps: [
+      `Read ${p.name}'s docs and confirm the official contract and chain (${chain}) before depositing anything. Cost: $0. Time: 20 minutes.`,
+      `Make a $20-50 test deposit on ${p.name} (${chain}) and withdraw it to prove the exit path works. Cost: ${gTxt} gas. Time: 20 minutes.`,
+      `Use the protocol's core function once with a small position; record the fee, slippage and time taken. Cost: ${gTxt} gas + about $0.50 in fees. Time: 30 minutes.`,
+      verdictText(odds, implied, cost, minutes),
+    ],
+  };
 }
 
-// ---------------------------------------------------------------- rows
-
+// ---- rows ----
 const rows = selected.map((p) => {
-  const s = score(p, catMed, sizeCurve);
-  const odds = +(oddsBySlug.get(p.slug) ?? 0).toFixed(3);
-  const steps = farm(p, odds, s.implied);
-  const ev = odds * s.implied * CAPTURE_SHARE;
-  const totalCost = p.slug === 'usdd' || p.category !== 'Dexs' && p.category !== 'Lending' ? 2 * gasFor(p.chains[0] ?? 'Ethereum') + 0.5
-    : p.category === 'Dexs' ? 2 * gasFor(p.chains[0] ?? 'Ethereum') + 0.25
-    : 2 * gasFor(p.chains[0] ?? 'Ethereum') + 1;
-  const totalMins = p.category === 'Dexs' ? 55 : p.category === 'Lending' ? 60 : 70;
-  const netPerHour = (ev - totalCost) / (totalMins / 60);
+  const scored = valueModel(p, medians, curve);
+  const odds = +(oddsFor.get(p.slug) ?? 0).toFixed(3);
+  const plan = farmPlan(p, odds, scored.implied);
+  const ev = odds * scored.implied * CFG.captureShare;
+  const netPerHour = (ev - plan.cost) / (plan.minutes / 60);
   return {
     slug: p.slug, name: p.name, category: p.category, chains: p.chains,
     tvl_usd: p.tvl_usd, change_7d: p.change_7d, mcap_usd: p.mcap_usd,
     listed_at: p.listed_at, gecko_id: p.gecko_id, symbol: p.symbol,
-    token_status: 'pre-token', launch_eligible: true, watchlist: watch.has(p.slug),
-    age_days: s.age, implied_value_usd: s.implied, odds,
+    token_status: 'pre-token', launch_eligible: true, watchlist: watchlist.has(p.slug),
+    age_days: scored.age, implied_value_usd: scored.implied, odds,
     model: {
-      base_multiple: +s.base.toFixed(4), base_source: s.baseSource,
-      growth_pct: s.growth, growth_multiplier: +s.growthMult.toFixed(4),
-      maturity_multiplier: +s.maturityMult.toFixed(4), chain_multiplier: +s.chainMult.toFixed(4),
-      size_bonus: s.sizeBonus, age_days: s.age,
+      base_multiple: +scored.base.toFixed(4), base_source: scored.baseSource,
+      growth_pct: scored.growth, growth_multiplier: +scored.growthMult.toFixed(4),
+      maturity_multiplier: +scored.maturityMult.toFixed(4), chain_multiplier: +scored.chainMult.toFixed(4),
+      size_bonus: scored.sizeBonus, age_days: scored.age,
     },
-    ev_usd: +ev.toFixed(2), total_cost_usd: +totalCost.toFixed(2),
-    total_time_hours: totalMins / 60, net_per_hour_usd: +netPerHour.toFixed(2),
-    farm_steps: steps,
+    ev_usd: +ev.toFixed(2), total_cost_usd: +plan.cost.toFixed(2),
+    total_time_hours: plan.minutes / 60, net_per_hour_usd: +netPerHour.toFixed(2),
+    farm_steps: plan.steps,
   };
 }).sort((a, b) => b.implied_value_usd - a.implied_value_usd).map((r, i) => ({ rank: i + 1, ...r }));
 
@@ -389,27 +401,27 @@ const rows = selected.map((p) => {
 const live = protocols
   .filter((p) => p.mcap_usd !== null && p.mcap_usd > 0)
   .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
-  .slice(0, LIVE_ROWS)
+  .slice(0, CFG.liveRows)
   .map((p) => ({ slug: p.slug, name: p.name, category: p.category, chains: p.chains, tvl_usd: p.tvl_usd, mcap_usd: p.mcap_usd, change_7d: p.change_7d }));
 
-// ---------------------------------------------------------------- ledger (all 758 accounted for)
-
-// The pre-token set is partitioned, in order, so every protocol lands once:
-// category-excluded, wrapped-word name, exchange name, versioned name, pool.
-const preToken = protocols.filter(isPreToken);
-let remaining = [...preToken];
-const take = (fn: (p: P) => boolean): number => { const n = remaining.filter(fn).length; remaining = remaining.filter((p) => !fn(p)); return n; };
-const ledgerCat = take((p) => excludedCats.has(p.category ?? ''));
-const ledgerWrapped = take((p) => wrappedRe.test(p.name));
-const ledgerExchange = take((p) => exchNames.some((e) => p.name.startsWith(e)));
-const ledgerVersioned = take((p) => versionedRe.test(p.name));
-const ledgerPool = remaining.length; // == pool.length
+// ---- ledger: every one of the 758 protocols lands exactly once ----
+// The pre-token set is partitioned in order, so each protocol is counted
+// once: category-excluded, wrapped-word name, exchange name, versioned
+// name, then the pool itself.
+const preToken = protocols.filter(hasNoToken);
+let rest = [...preToken];
+const takeOut = (fn: (p: Proto) => boolean): number => { const n = rest.filter(fn).length; rest = rest.filter((p) => !fn(p)); return n; };
+const ledgerCat = takeOut((p) => excludedCategories.has(p.category ?? ''));
+const ledgerWrapped = takeOut((p) => wrappedWord.test(p.name));
+const ledgerExchange = takeOut((p) => exchangeNames.some((e) => p.name.startsWith(e)));
+const ledgerVersioned = takeOut((p) => versionedName.test(p.name));
+const ledgerPool = rest.length; // == pool.length
 const mcapNonPositive = protocols.filter((p) => p.mcap_usd !== null && p.mcap_usd <= 0).length;
-const mcapNullTokenRecorded = protocols.filter((p) => p.mcap_usd === null && !isPreToken(p)).length;
+const mcapNullTokenRecorded = protocols.filter((p) => p.mcap_usd === null && !hasNoToken(p)).length;
 const ledger = {
   total: protocols.length,
   ranked: rows.length,
-  watchlist: watch.size,
+  watchlist: watchlist.size,
   watchlist_covered: rows.filter((r) => r.watchlist).length,
   below_floor: belowFloor.length,
   live_shown: live.length,
@@ -430,28 +442,26 @@ const ledgerSum = ledger.ranked + ledger.token_bearing + ledger.mcap_non_positiv
   + ledger.pre_token_excluded_exchange_name + ledger.pre_token_excluded_versioned;
 if (ledgerSum !== ledger.total) { process.stderr.write(`ledger does not sum: ${ledgerSum} != ${ledger.total}\n`); process.exit(1); }
 
-// ---------------------------------------------------------------- model card (printed, and carried into data.js)
-
+// ---- model card: every fitted number, as computed this run ----
 const modelCard = {
   model_version: MODEL_VERSION,
-  size_curve: { a: +sizeCurve.a.toFixed(4), b: +sizeCurve.b.toFixed(4), r2: +sizeCurve.r2.toFixed(4), comps: comps.length },
+  size_curve: { a: +curve.a.toFixed(4), b: +curve.b.toFixed(4), r2: +curve.r2.toFixed(4), comps: comps.length },
   held_out: [
     { offset: 0, n: held0.n, size_curve_median_abs_error: +held0.sizeErr.toFixed(4), size_curve_log_bias: +held0.sizeBias.toFixed(2), full_model_median_abs_error: +held0.fullErr.toFixed(4), full_model_log_bias: +held0.fullBias.toFixed(2) },
     { offset: 1, n: held1.n, size_curve_median_abs_error: +held1.sizeErr.toFixed(4), size_curve_log_bias: +held1.sizeBias.toFixed(2), full_model_median_abs_error: +held1.fullErr.toFixed(4), full_model_log_bias: +held1.fullBias.toFixed(2) },
   ],
-  in_sample: inSample,
+  in_sample: fitted,
   odds: {
     in_sample_auc: +oddsInSample.auc.toFixed(3), in_sample_brier: +oddsInSample.brier.toFixed(3),
-    held_out_offset_0: { auc: +oddsHeld0.auc.toFixed(3), brier: +oddsHeld0.brier.toFixed(3), mean_predicted: +oddsHeld0.meanPred.toFixed(3), actual_rate: +oddsHeld0.actualRate.toFixed(3), n: oddsHeld0.n },
-    held_out_offset_1: { auc: +oddsHeld1.auc.toFixed(3), brier: +oddsHeld1.brier.toFixed(3), mean_predicted: +oddsHeld1.meanPred.toFixed(3), actual_rate: +oddsHeld1.actualRate.toFixed(3), n: oddsHeld1.n },
-    records: oddsRecs.length, launched: comps.length, not_launched: pool.length,
+    held_out_offset_0: { auc: +oddsH0.auc.toFixed(3), brier: +oddsH0.brier.toFixed(3), mean_predicted: +oddsH0.meanPred.toFixed(3), actual_rate: +oddsH0.actualRate.toFixed(3), n: oddsH0.n },
+    held_out_offset_1: { auc: +oddsH1.auc.toFixed(3), brier: +oddsH1.brier.toFixed(3), mean_predicted: +oddsH1.meanPred.toFixed(3), actual_rate: +oddsH1.actualRate.toFixed(3), n: oddsH1.n },
+    records: oddsRows.length, launched: comps.length, not_launched: pool.length,
   },
   ledger,
 };
 
-// ---------------------------------------------------------------- output
-
-const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
+// ---- output ----
+const out = flag('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), JSON.stringify({ rows }, null, 2) + '\n');
 writeFileSync(join(out, 'data.js'), 'window.RADAR = ' + JSON.stringify({
@@ -467,7 +477,7 @@ writeFileSync(join(out, 'data.js'), 'window.RADAR = ' + JSON.stringify({
   })),
 }) + ';\n');
 
-function copyFiles(from: string, to: string): number {
+function copyDir(from: string, to: string): number {
   if (!existsSync(from)) return 0;
   mkdirSync(to, { recursive: true });
   let n = 0;
@@ -480,18 +490,18 @@ function copyFiles(from: string, to: string): number {
   }
   return n;
 }
-const dN = copyFiles(join(here, 'dashboard'), join(out, 'dashboard'));
-const sN = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
-if (sN < 3) { process.stderr.write(`token radar: screenshots/ holds ${sN} images: hand in 3\n`); process.exit(1); }
+const dashCount = copyDir(join(here, 'dashboard'), join(out, 'dashboard'));
+const shotCount = copyDir(join(here, 'screenshots'), join(out, 'screenshots'));
+if (shotCount < 3) { process.stderr.write(`token radar: screenshots/ holds ${shotCount} images: hand in 3\n`); process.exit(1); }
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: 65536, screenshots: { max: 4, max_bytes: 524288 }, dashboard: { max_files: 400, max_bytes: 4194304 } }));
 
-process.stdout.write(`token radar ${MODEL_VERSION}: ${protocols.length} protocols, ${watch.size} watchlist, ${rows.length} rows, ${live.length} live tokens, dashboard ${dN} files, screenshots ${sN}\n`);
-process.stdout.write(`size curve (log mcap = a + b log tvl, ${comps.length} comps): a=${sizeCurve.a.toFixed(4)} b=${sizeCurve.b.toFixed(4)} R2=${sizeCurve.r2.toFixed(4)}\n`);
+process.stdout.write(`token radar ${MODEL_VERSION}: ${protocols.length} protocols, ${watchlist.size} watchlist, ${rows.length} rows, ${live.length} live tokens, dashboard ${dashCount} files, screenshots ${shotCount}\n`);
+process.stdout.write(`size curve (log mcap = a + b log tvl, ${comps.length} comps): a=${curve.a.toFixed(4)} b=${curve.b.toFixed(4)} R2=${curve.r2.toFixed(4)}\n`);
 process.stdout.write(`held-out offset 0 (n=${held0.n}): size-curve median abs error ${(held0.sizeErr * 100).toFixed(1)}% log-bias ${held0.sizeBias.toFixed(2)}; full model median abs error ${(held0.fullErr * 100).toFixed(1)}% log-bias ${held0.fullBias.toFixed(2)}\n`);
 process.stdout.write(`held-out offset 1 (n=${held1.n}): size-curve median abs error ${(held1.sizeErr * 100).toFixed(1)}% log-bias ${held1.sizeBias.toFixed(2)}; full model median abs error ${(held1.fullErr * 100).toFixed(1)}% log-bias ${held1.fullBias.toFixed(2)}\n`);
-process.stdout.write(`odds in-sample: AUC ${oddsInSample.auc.toFixed(3)} Brier ${oddsInSample.brier.toFixed(3)}; held-out offset 0: AUC ${oddsHeld0.auc.toFixed(3)} Brier ${oddsHeld0.brier.toFixed(3)} mean-pred ${oddsHeld0.meanPred.toFixed(3)} actual ${oddsHeld0.actualRate.toFixed(3)}; offset 1: AUC ${oddsHeld1.auc.toFixed(3)} Brier ${oddsHeld1.brier.toFixed(3)} mean-pred ${oddsHeld1.meanPred.toFixed(3)} actual ${oddsHeld1.actualRate.toFixed(3)}\n`);
-process.stdout.write(`in-sample (${comps.length} comps): size-curve median abs error ${(inSample.size_curve_median_abs_error * 100).toFixed(1)}% log-bias ${inSample.size_curve_log_bias.toFixed(2)}; full model median abs error ${(inSample.full_model_median_abs_error * 100).toFixed(1)}% log-bias ${inSample.full_model_log_bias.toFixed(2)}; odds mean-pred ${inSample.odds_mean_predicted.toFixed(3)} actual ${inSample.odds_actual_rate.toFixed(3)}\n`);
+process.stdout.write(`odds in-sample: AUC ${oddsInSample.auc.toFixed(3)} Brier ${oddsInSample.brier.toFixed(3)}; held-out offset 0: AUC ${oddsH0.auc.toFixed(3)} Brier ${oddsH0.brier.toFixed(3)} mean-pred ${oddsH0.meanPred.toFixed(3)} actual ${oddsH0.actualRate.toFixed(3)}; offset 1: AUC ${oddsH1.auc.toFixed(3)} Brier ${oddsH1.brier.toFixed(3)} mean-pred ${oddsH1.meanPred.toFixed(3)} actual ${oddsH1.actualRate.toFixed(3)}\n`);
+process.stdout.write(`in-sample (${comps.length} comps): size-curve median abs error ${(fitted.size_curve_median_abs_error * 100).toFixed(1)}% log-bias ${fitted.size_curve_log_bias.toFixed(2)}; full model median abs error ${(fitted.full_model_median_abs_error * 100).toFixed(1)}% log-bias ${fitted.full_model_log_bias.toFixed(2)}; odds mean-pred ${fitted.odds_mean_predicted.toFixed(3)} actual ${fitted.odds_actual_rate.toFixed(3)}\n`);
 process.stdout.write(`worth farming (net $/hour > 0): ${rows.filter((r) => r.net_per_hour_usd > 0).length} of ${rows.length} rows\n`);
 process.stdout.write(`ledger: ranked ${ledger.ranked} (watchlist ${ledger.watchlist_covered}/${ledger.watchlist} + below-floor ${ledger.below_floor}), token-bearing ${ledger.token_bearing} (live shown ${ledger.live_shown}), mcap<=0 ${ledger.mcap_non_positive}, mcap-null-token-recorded ${ledger.mcap_null_token_recorded}, pre-token excluded cat ${ledger.pre_token_excluded_category} / wrapped-name ${ledger.pre_token_excluded_wrapped_name} / exchange-name ${ledger.pre_token_excluded_exchange_name} / versioned ${ledger.pre_token_excluded_versioned}, pool ${ledger.pre_token_pool}, not selected ${ledger.pre_token_not_selected}; sum ${ledgerSum}\n`);
-process.stdout.write(`top 3: ${rows.slice(0, 3).map((r) => `#${r.rank} ${r.name} ${money(r.implied_value_usd)} odds ${r.odds.toFixed(3)}`).join('; ')}\n`);
-process.stdout.write(`rank 2: ${rows[1]!.name} ${money(rows[1]!.implied_value_usd)}; RWA rows: ${rows.filter((r) => r.category === 'RWA').length}; USDD rank: ${rows.find((r) => r.slug === 'usdd')?.rank ?? 'absent'}\n`);
+process.stdout.write(`top 3: ${rows.slice(0, 3).map((r) => `#${r.rank} ${r.name} ${usd(r.implied_value_usd)} odds ${r.odds.toFixed(3)}`).join('; ')}\n`);
+process.stdout.write(`rank 2: ${rows[1]!.name} ${usd(rows[1]!.implied_value_usd)}; RWA rows: ${rows.filter((r) => r.category === 'RWA').length}; USDD rank: ${rows.find((r) => r.slug === 'usdd')?.rank ?? 'absent'}\n`);

@@ -1,5 +1,6 @@
-/* TOKEN RADAR — FIELD MANUAL. White paper, black ink, one signal red.
-   Ruled lines, no decoration. Numbers in monospace. */
+/* TOKEN RADAR — FIELD MANUAL.
+   White paper, black ink, one signal red. Ruled lines, no decoration.
+   Numbers set in monospace; everything else in the system sans. */
 * { box-sizing: border-box; }
 html { background: #fff; }
 body {
@@ -7,19 +8,43 @@ body {
   background: #fff; color: #111;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
-.num, td:nth-child(5), td:nth-child(6), td:nth-child(7), td:nth-child(8), td:nth-child(9), td:nth-child(10),
-  .break td:last-child, .verdict b { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.num, td:nth-child(5), td:nth-child(6), td:nth-child(7), td:nth-child(8),
+td:nth-child(9), td:nth-child(10), .break td:last-child, .verdict b {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 
-/* KPI strip: six ruled boxes, leading the page. */
+/* ---- page furniture ---- */
+header { border-top: 4px solid #111; padding-top: 10px; }
+footer { margin-top: 22px; border-top: 2px solid #111; padding-top: 10px; font-size: 13px; color: #333; }
+footer p { margin: 0 0 8px; }
+
+/* ---- KPI strip: six ruled boxes, leading the page ---- */
 .kpis { display: flex; border: 2px solid #111; margin-bottom: 10px; }
 .kpi { flex: 1 1 0; padding: 6px 10px 5px; border-right: 1px solid #111; min-width: 0; }
 .kpi:last-child { border-right: 0; }
 .kpi-label { margin: 0 0 2px; font-size: 11px; font-weight: 800; letter-spacing: .09em; }
-.kpi-value { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.25; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.kpi-value {
+  margin: 0; font-size: 16px; font-weight: 800; line-height: 1.25;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
 .kpi-value.bad { color: #c8102e; }
 .kpi-note { margin: 3px 0 0; font-size: 11px; color: #555; }
 
-/* Audit row: validation table and ledger side by side. */
+/* ---- masthead: black rule, red kicker, spec box ruled in black ---- */
+.masthead { display: flex; gap: 28px; justify-content: space-between; align-items: flex-start; }
+.masthead > div:first-child { flex: 1 1 auto; }
+.kicker { margin: 0 0 6px; color: #c8102e; font-weight: 800; letter-spacing: .14em; font-size: 13px; }
+h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; }
+.rule-line { margin: 0; max-width: 760px; font-size: 14px; }
+.specbox { flex: 0 0 340px; border: 2px solid #111; padding: 8px 10px; font-size: 12.5px; line-height: 1.45; }
+.specbox p { margin: 0 0 4px; }
+.spec-title { font-weight: 800; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 6px !important; }
+.evidence { margin: 12px 0 0; padding: 6px 10px; border: 2px solid #c8102e; color: #111; font-weight: 650; font-size: 14px; }
+.evidence b { color: #c8102e; }
+.warn { margin: 6px 0 0; font-size: 12.5px; color: #444; }
+
+/* ---- audit row: validation table and ledger side by side ---- */
 .audit { display: flex; gap: 24px; margin-top: 10px; }
 .audit section { flex: 1 1 0; min-width: 0; }
 .audit h2 { margin: 0 0 4px; font-size: 12px; letter-spacing: .12em; border-bottom: 2px solid #111; padding-bottom: 3px; }
@@ -33,33 +58,8 @@ table.mini { width: 100%; border-collapse: collapse; font-size: 12px; }
   background: #c8102e; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: .06em;
 }
 
-/* Masthead: black rule, red kicker, spec box ruled in black. */
-header { border-top: 4px solid #111; padding-top: 10px; }
-.masthead { display: flex; gap: 28px; justify-content: space-between; align-items: flex-start; }
-.masthead > div:first-child { flex: 1 1 auto; }
-.kicker { margin: 0 0 6px; color: #c8102e; font-weight: 800; letter-spacing: .14em; font-size: 13px; }
-h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; }
-.rule-line { margin: 0; max-width: 760px; font-size: 14px; }
-.specbox {
-  flex: 0 0 340px; border: 2px solid #111; padding: 8px 10px;
-  font-size: 12.5px; line-height: 1.45;
-}
-.specbox p { margin: 0 0 4px; }
-.spec-title { font-weight: 800; letter-spacing: .08em; border-bottom: 1px solid #111; padding-bottom: 4px; margin-bottom: 6px !important; }
-.evidence {
-  margin: 12px 0 0; padding: 6px 10px; border: 2px solid #c8102e; color: #111;
-  font-weight: 650; font-size: 14px;
-}
-.evidence b { color: #c8102e; }
-.ledger { margin: 8px 0 0; font-size: 13px; border-bottom: 1px solid #111; padding-bottom: 8px; }
-.ledger b { font-weight: 800; }
-.warn { margin: 6px 0 0; font-size: 12.5px; color: #444; }
-
-/* Controls: ruled, flat, black on white; the one red button. */
-.controls {
-  display: flex; gap: 14px; align-items: end; flex-wrap: wrap;
-  margin: 12px 0 10px; padding-bottom: 8px; border-bottom: 2px solid #111;
-}
+/* ---- controls: ruled, flat, black on white; the one red button ---- */
+.controls { display: flex; gap: 14px; align-items: end; flex-wrap: wrap; margin: 12px 0 10px; padding-bottom: 8px; border-bottom: 2px solid #111; }
 .controls label { font-size: 12px; font-weight: 800; letter-spacing: .08em; display: flex; flex-direction: column; gap: 3px; }
 .controls input, .controls select {
   font: inherit; font-size: 14px; color: #111; background: #fff;
@@ -75,7 +75,7 @@ button[aria-pressed="true"] { background: #111; border-color: #111; }
 .count { margin-left: auto; font-weight: 800; font-size: 14px; }
 .count b { color: #c8102e; }
 
-/* Detail: the field sheet. Ruled box, checklist steps, verdict in red. */
+/* ---- detail: the field sheet. Ruled box, checklist steps, verdict in red ---- */
 .detail { border: 2px solid #111; padding: 10px 14px; margin: 0 0 10px; }
 .detail-empty { margin: 0; color: #444; }
 .detail h2 { margin: 0 0 2px; font-size: 22px; }
@@ -87,10 +87,7 @@ button[aria-pressed="true"] { background: #111; border-color: #111; }
 }
 .detail-cols { display: flex; gap: 28px; flex-wrap: wrap; }
 .detail-cols > div { flex: 1 1 300px; }
-.detail h3 {
-  margin: 0 0 6px; font-size: 12px; letter-spacing: .12em;
-  border-bottom: 2px solid #111; padding-bottom: 3px;
-}
+.detail h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .12em; border-bottom: 2px solid #111; padding-bottom: 3px; }
 table.break { width: 100%; border-collapse: collapse; font-size: 13px; }
 table.break td { padding: 3px 0; border-bottom: 1px solid #ccc; vertical-align: top; }
 table.break td:first-child { color: #444; }
@@ -101,16 +98,11 @@ table.break td:last-child { text-align: right; white-space: nowrap; }
 ol.plan { margin: 0; padding-left: 20px; }
 ol.plan li { margin: 0 0 8px; padding-left: 4px; }
 ol.plan li::marker { font-weight: 800; color: #c8102e; }
-ol.plan .cost { font-weight: 700; }
-.verdict {
-  margin: 10px 0 0; padding: 10px 12px; border: 2px solid #c8102e;
-  font-size: 15px; line-height: 1.5;
-}
+.verdict { margin: 10px 0 0; padding: 10px 12px; border: 2px solid #c8102e; font-size: 15px; line-height: 1.5; }
 .verdict .net { font-size: 19px; font-weight: 800; color: #c8102e; }
-.verdict.neg { background: #fff; }
 .verdict p { margin: 4px 0 0; font-size: 13px; }
 
-/* Board table: black header rule, hairline rows, red on hover/selection. */
+/* ---- board table: black header rule, hairline rows, red on selection ---- */
 table#board { width: 100%; border-collapse: collapse; }
 #board th {
   text-align: left; font-size: 12px; letter-spacing: .08em;
@@ -130,8 +122,6 @@ table#board { width: 100%; border-collapse: collapse; }
 .watch { color: #c8102e; font-weight: 800; font-size: 11px; }
 .table-note { font-size: 13px; color: #444; margin: 8px 0 0; }
 
-footer { margin-top: 22px; border-top: 2px solid #111; padding-top: 10px; font-size: 13px; color: #333; }
-footer p { margin: 0 0 8px; }
 @media (max-width: 760px) {
   .masthead { flex-direction: column; }
   .specbox { flex-basis: auto; width: 100%; }

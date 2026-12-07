@@ -1,7 +1,7 @@
 # Token Radar — v3 (radar-4, variant C picked, not submitted)
 
 Competition: make.fun token-radar-01, $1,325 pool, deadline 2026-12-14 10:00 UTC = 04:00 Chicago CST.
-Status on 2026-12-07 ~05:15 EST: variant C (field-manual / operations style) installed from `../variants/c/` — radar-4 fitted model, real Firefox 1440×900 screenshots, gate mirror 30/30, board.json byte-identical to the variant build. Nothing submitted, no make.fun account, no GitHub repo, no wallet linked. The signing wallet WILL be the payout wallet (Resolution 11) — the user's own OKX Web3 wallet, address not yet provided; nothing is registered, linked or signed until the user provides and confirms it.
+Status on 2026-12-07 ~05:20 EST: variant C (field-manual / operations style) rebuilt in this recorded session — radar-4 fitted model, real Firefox 1440×900 screenshots, gate mirror 30/30, board.json byte-identical to the variant build (sha256 c843b646d…). Dashboard source 27,724 bytes (index.html 6,006 + app.css 7,112 + app.js 14,606). Nothing submitted, no make.fun account, no GitHub repo, no wallet linked. The signing wallet WILL be the payout wallet (Resolution 11) — the user's own OKX Web3 wallet, address not yet provided; nothing is registered, linked or signed until the user provides and confirms it.
 
 ## v3 model: radar-4 (fitted, not hand-set)
 
