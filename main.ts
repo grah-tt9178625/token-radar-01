@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { buildDossier } from '/home/hatch/workspace/competitions/token-radar-01/repo/vendor/makefun-board.ts';
+import { buildDossier } from './vendor/makefun-board.ts';
 
 // ---------- args / paths ----------
 const argv = process.argv.slice(2);
