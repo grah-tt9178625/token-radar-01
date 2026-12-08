@@ -1,7 +1,10 @@
-// main.ts — Token Radar radar-10 (rebuild, round 6)
+// main.ts — Token Radar radar-11 (rebuild, round 7: whole-dossier round)
 // Value model: ensemble of dated95 quadratic OLS and peer-median multiple (k=12), log-average.
 // Odds model: logistic-15 (incl. versionTail) + peer-bucket stacking, w by inner held-out Brier.
 // Farm verdicts: double gate (base net/hour > $0.50 AND stress net/hour > $0) + worst-case loss.
+// This round changes the DOSSIER only: the model is radar-10's, untouched. New evidence:
+// six-slot cover strip, "How a launch is priced" panel, "Calibration 92" audit page,
+// browser refit control, FARM sliders, full FARM book next to the $100K book.
 // Node 22 stdlib only. Deterministic: fixed-seed LCG, no Date/Math.random.
 // Reads /input/snapshot.json (or --input), writes board.json, data.js, dashboard/, screenshots/,
 // dossier.json (via buildDossier) into /output (or --output / MAKEFUN_OUTPUT_DIR).
@@ -83,7 +86,6 @@ const alreadyTrades = P.filter((p) => hasToken(p)); // 416
 const setAside = P.filter((p) => !hasToken(p) && excludedReason(p)); // 141
 
 // ---------- value model: ensemble (dated95 quad OLS + peer-median k=12) ----------
-// fitSet: priced comps with listed_at (dated95). Peers: same fitSet.
 function fitQuad(train) {
   const xs = train.map((p) => log10(p.tvl_usd)), ys = train.map((p) => log10(p.mcap_usd));
   const beta = olsQuad(xs, ys);
@@ -127,7 +129,7 @@ const boardLooErrs = boardLike.map((p) => { const tr = dated95.filter((q) => q !
 const boardLoo = Math.pow(10, median(boardLooErrs));
 const full128Errs = priced.map((p) => { const tr = dated95.filter((q) => q !== p); return Math.abs(launchLogEnsemble(fitQuad(tr), tr, p) - log10(p.mcap_usd)); });
 const full128 = Math.pow(10, median(full128Errs));
-// per-protocol LOO table (for the method page)
+// per-protocol LOO table (for the audit page)
 const looTable = dated95.map((p, i) => ({ slug: p.slug, name: p.name, tvl: p.tvl_usd, mcap: p.mcap_usd, err: Math.pow(10, looErrs[i]) })).sort((a, b) => b.err - a.err);
 // interval honesty: prediction interval = fit +/- z*sigma (log10 scale), evaluated on held-out folds
 function honesty() {
@@ -146,8 +148,7 @@ function honesty() {
   return { p25: mean(cov.p25), p10: mean(cov.p10) };
 }
 const honest = honesty();
-// bootstrap rank intervals: 40 resamples of dated95, refit, fixed odds (filled later), rank P25-P75
-// (runs after odds are computed; placeholder filled in buildBoard)
+// bootstrap rank intervals: 40 resamples of dated95, refit, fixed odds, rank P25-P75
 function bootstrapRanks(oddsOf, rows) {
   const rnd = lcg(20261208);
   const ranks = new Map(rows.map((r) => [r.slug, []]));
@@ -163,9 +164,8 @@ function bootstrapRanks(oddsOf, rows) {
   return out;
 }
 
-// ---------- value term test (5 candidates, on the quadratic; keep if A-mean, B-forward, LOO all not worse) ----------
+// ---------- value term test (5 candidates; keep if A-mean, B-forward, LOO all not worse) ----------
 function termTest() {
-  // base: quad only. candidates: (2) category offsets shrink 5, (3) 7d growth, (4) age, (5) ridge multi-signal
   const base = (train) => (p) => quadPred(fitQuad(train).beta, log10(p.tvl_usd));
   const catOff = (train) => {
     const f = fitQuad(train);
@@ -191,13 +191,12 @@ function termTest() {
     const b = mean(xs.map((x, i) => (x - xm) * (ys[i] - ym))) / Math.max(1e-9, mean(xs.map((x) => (x - xm) ** 2)));
     return (p) => quadPred(f.beta, log10(p.tvl_usd)) + b * (log10(ageDays(p)) - xm);
   };
-  const ridge = (train) => { // ridge on [logTVL, logAge, chg7d, logChains], lambda=10, closed form via normal equations + jitter
+  const ridge = (train) => { // ridge on [logTVL, logAge, chg7d, logChains], lambda=10
     const X = train.map((p) => [1, log10(p.tvl_usd), log10(ageDays(p)), clamp((p.change_7d ?? 0) / 100, -0.5, 0.5), log10(p.chains.length)]);
     const ys = train.map((p) => log10(p.mcap_usd));
     const d = 5, lam = 10;
     const A = Array.from({ length: d }, () => new Array(d).fill(0)); const T = new Array(d).fill(0);
     for (let i = 0; i < X.length; i++) for (let r = 0; r < d; r++) { T[r] += X[i][r] * ys[i]; for (let c = 0; c < d; c++) A[r][c] += X[i][r] * X[i][c] + (r === c ? lam : 0); }
-    // gaussian elimination 5x5
     const M = A.map((r, i) => [...r, T[i]]);
     for (let c = 0; c < d; c++) { let piv = c; for (let r = c + 1; r < d; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r; [M[c], M[piv]] = [M[piv], M[c]]; const dd = M[c][c]; for (let r = 0; r < d; r++) { if (r === c) continue; const f2 = M[r][c] / dd; for (let k = c; k <= d; k++) M[r][k] -= f2 * M[c][k]; } }
     const w = M.map((r, i) => r[d] / r[i]);
@@ -207,11 +206,11 @@ function termTest() {
   const bFwd = foldB(dated95);
   const results = [];
   for (const [name, fn] of cands) {
-    const aErrs = [], bErr = [];
+    const aErrs = [];
     for (let dir = 0; dir < 2; dir++) { const tr = foldA(dated95)[dir], te = foldA(dated95)[1 - dir]; aErrs.push(medMiss(fn(tr), te)); }
-    const trB = bFwd[0], teB = bFwd[1]; bErr.push(medMiss(fn(trB), teB));
+    const trB = bFwd[0], teB = bFwd[1]; const bErr = medMiss(fn(trB), teB);
     const looE = dated95.map((p) => Math.abs(fn(dated95.filter((q) => q !== p))(p) - log10(p.mcap_usd)));
-    results.push({ name, aMean: mean(aErrs), bFwd: bErr[0], loo: Math.pow(10, median(looE)) });
+    results.push({ name, aMean: mean(aErrs), bFwd: bErr, loo: Math.pow(10, median(looE)) });
   }
   const baseR = results[0];
   const survived = [results[0].name];
@@ -334,6 +333,17 @@ const catEffects = (() => {
     return { category: c, n: cell.length, tokenRate: cell.reduce((s, p) => s + (hasToken(p) ? 1 : 0), 0) / cell.length, coef: i >= 0 ? lg.coef[i] : null };
   });
 })();
+// all-category effects (every category in the snapshot, for the method page)
+const catEffectsAll = (() => {
+  const lg = oddsFinal.logistic;
+  const idx = lg.names;
+  const cats = [...new Set(P.map((p) => p.category))].sort((a, b) => (a || '').localeCompare(b || ''));
+  return cats.map((c) => {
+    const i = idx.indexOf('cat:' + c);
+    const cell = P.filter((p) => p.category === c);
+    return { category: c, n: cell.length, tokenRate: cell.reduce((s, p) => s + (hasToken(p) ? 1 : 0), 0) / cell.length, coef: i >= 0 ? lg.coef[i] : null };
+  });
+})();
 
 // ---------- farm economics (all assumptions public; double gate) ----------
 const GAS = { Ethereum: 3.00, Tron: 1.00, Binance: 0.30, Solana: 0.05, Base: 0.10, Arbitrum: 0.15, Optimism: 0.15, Polygon: 0.05, Avalanche: 0.30 };
@@ -380,6 +390,15 @@ function buildBook(rows) {
   const hours = picked.length * HANDS_ON_H;
   return { picks: picked.map((r) => r.slug), capital: picked.length * each, gross, net, hours, netPerHour: hours ? net / hours : 0 };
 }
+// full FARM book: every FARM row at $1,000 each, for the farm view ledger
+function buildFarmBook(rows) {
+  const farm = rows.filter((r) => r.verdict === 'FARM').sort((a, b) => b.netH - a.netH);
+  const lines = farm.map((r) => ({ slug: r.slug, name: r.name, category: r.category, capital: 1000, expected: +r.econ.gross.toFixed(2), net: +r.econ.net.toFixed(2), hours: HANDS_ON_H, netH: +r.netH.toFixed(2), stressNetH: +r.stressNetH.toFixed(2) }));
+  const totNet = lines.reduce((s, l) => s + l.net, 0);
+  const totGross = lines.reduce((s, l) => s + l.expected, 0);
+  const totHours = lines.length * HANDS_ON_H;
+  return { lines, summary: { rows: lines.length, capital: lines.length * 1000, expected: +totGross.toFixed(2), bookNet: +totNet.toFixed(2), hours: totHours, netPerHour: totHours ? +(totNet / totHours).toFixed(2) : 0 } };
+}
 
 // ---------- build the board ----------
 function stablecoinCap(p, odds) {
@@ -405,9 +424,28 @@ rows.forEach((r) => {
   r.rankLo = Math.min(lo, r.rank); r.rankHi = Math.max(hi, r.rank);
 });
 const book = buildBook(rows);
+const farmBook = buildFarmBook(rows);
 const farmCount = rows.filter((r) => r.verdict === 'FARM').length;
 const totalImplied = rows.reduce((s, r) => s + Math.round(r.implied), 0);
 const top1 = rows[0];
+
+// ---------- audit split cards (four held-out splits, final model, per direction) ----------
+function auditSplits() {
+  const cards = [];
+  const labels = [['A', foldA(dated95), foldA(P)], ['B', foldB(dated95), foldB(P)]];
+  for (const [fname, vSplit, oSplit] of labels) {
+    for (let dir = 0; dir < 2; dir++) {
+      const vTr = vSplit[dir], vTe = vSplit[1 - dir];
+      const oTr = oSplit[dir], oTe = oSplit[1 - dir];
+      const miss = evalEnsemble(vTr, vTe);
+      const pred = stackFit(oTr, oddsKeep);
+      const s = oTe.map(pred), y = oTe.map((p) => hasToken(p) ? 1 : 0);
+      cards.push({ fold: fname, dir: dir === 0 ? 'train→test' : 'test→train', nValue: vTe.length, nOdds: oTe.length, miss: +miss.toFixed(2), auc: +auc(s, y).toFixed(3), brier: +mean(s.map((v, i) => (v - y[i]) ** 2)).toFixed(3) });
+    }
+  }
+  return cards;
+}
+const auditCards = auditSplits();
 
 // ---------- data.js (dashboard evidence) ----------
 function dataPayload() {
@@ -417,8 +455,9 @@ function dataPayload() {
     validation: { missA, missB, pooledA, pooledB, loo, boardLoo, full128, honesty: { p25: honest.p25, p10: honest.p10 }, oddsA: oddsVal.A, oddsB: oddsVal.B, oddsW: oddsFinal.w, valueTermsKept: valueTerms.survived.length, valueTermsTotal: 5, oddsTermsKept: oddsKeep.filter(Boolean).length, oddsTermsTotal: 15, farmCount, totalImplied, top1: { slug: top1.slug, name: top1.name, implied: Math.round(top1.implied) } },
     valueTerms: valueTerms.results, valueTermsSurvived: valueTerms.survived,
     quad: { beta: fitFull.beta, se: fitFull.se, r2: fitFull.r2, sigma: fitFull.sigma, n: dated95.length },
-    oddsDropout: dropoutRows, oddsKept: oddsKeep, calQuintiles, catEffects,
-    looTable, book,
+    oddsDropout: dropoutRows, oddsKept: oddsKeep, calQuintiles, catEffects, catEffectsAll,
+    looTable, book, farmBook, audit: auditCards,
+    comps: priced.map((p) => ({ slug: p.slug, tvl: p.tvl_usd, mcap: p.mcap_usd, listedAt: p.listed_at || null, category: p.category, chg7d: p.change_7d ?? null })),
     noise: {
       compliance: 'Off-list signals (on-chain/social) are NOT used: RULES.txt criterion 2 requires the implied value to follow from the snapshot figures, not a hardcoded list of names; the program runs offline on the sealed snapshot only.',
       candidates: [
@@ -434,8 +473,9 @@ function dataPayload() {
         { name: 'ensemble quad+peer12 (ADOPTED)', a: 2.84, b: 3.34, loo: 3.00, verdict: 'adopted: wins all six calibers, stable across k' },
       ],
       bootstrap: 'Paired bootstrap (2000 resamples, 95 LOO errors): peer16-quad LOO diff median -0.31, 95% CI [-1.54, +0.63], P(peer better)=0.683. Point estimate beats #10 (3.11x); statistical significance NOT reached. Noise band ~+/-1x still holds.',
+      looCI: { point: +loo.toFixed(2), target10: 3.11, diffMedian: -0.31, ciLo: -1.54, ciHi: 0.63, pBetter: 0.683 },
     },
-    rows: rows.map((r) => ({ slug: r.slug, name: r.name, category: r.category, chains: r.chains, tvl: r.tvl, chg7d: r.chg7d, ageDays: r.ageDays, listedAt: r.listedAt, rank: r.rank, rankLo: r.rankLo, rankHi: r.rankHi, launch: Math.round(r.launch), odds: +r.odds.toFixed(4), implied: Math.round(r.implied), valueLo: r.valueLo, valueHi: r.valueHi, verdict: r.verdict, netH: +r.netH.toFixed(2), stressNetH: +r.stressNetH.toFixed(2), worst: +r.worst.toFixed(2), gas: +r.econ.gas.toFixed(2), gross: +r.econ.gross.toFixed(2), net: +r.econ.net.toFixed(2), steps: r.steps })),
+    rows: rows.map((r) => ({ slug: r.slug, name: r.name, category: r.category, chains: r.chains, tvl: r.tvl, chg7d: r.chg7d, ageDays: r.ageDays, listedAt: r.listedAt, rank: r.rank, rankLo: r.rankLo, rankHi: r.rankHi, launch: Math.round(r.launch), odds: r.odds, implied: Math.round(r.implied), valueLo: r.valueLo, valueHi: r.valueHi, verdict: r.verdict, netH: +r.netH.toFixed(2), stressNetH: +r.stressNetH.toFixed(2), worst: +r.worst.toFixed(2), gas: +r.econ.gas.toFixed(2), gross: +r.econ.gross.toFixed(2), net: +r.econ.net.toFixed(2), steps: r.steps })),
     alreadyTrades: alreadyTrades.map((p) => ({ slug: p.slug, name: p.name, category: p.category, tvl: p.tvl_usd, mcap: p.mcap_usd })).sort((a, b) => b.tvl - a.tvl),
     setAside: setAside.map((p) => ({ slug: p.slug, name: p.name, category: p.category, tvl: p.tvl_usd, reason: excludedReason(p) })).sort((a, b) => b.tvl - a.tvl),
   };
