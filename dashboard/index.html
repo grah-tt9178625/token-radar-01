@@ -3,161 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar — the pre-token ledger</title>
+<title>Token Radar — pre-token protocols, priced from their own record</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand"><span class="brand-mark">◉</span> TOKEN RADAR</div>
-  <nav class="nav">
-    <a href="#/" data-nav="board">RANKED</a>
-    <a href="#/farm" data-nav="farm">FARM</a>
-    <a href="#/audit" data-nav="audit">AUDIT</a>
-    <a href="#/trades" data-nav="trades">ALREADY TRADES</a>
-    <a href="#/setaside" data-nav="setaside">SET ASIDE</a>
-    <a href="#/method" data-nav="method">METHODOLOGY</a>
-  </nav>
-</header>
-
-<main id="app">
-  <!-- ======================= BOARD ======================= -->
-  <section id="view-board" class="view">
-    <div class="cover">
-      <div class="cover-main">
-        <p class="eyebrow">TOKEN RADAR · SNAPSHOT 14 NOV 2026 · 758 PROTOCOLS SCREENED</p>
-        <h1>The pre-token ledger.</h1>
-        <p class="sub">758 protocols screened. 201 without a token, ranked by what a launch would be worth. One curve, fitted on 95 launches that already happened — then checked, split by split, against the launches it never saw.</p>
-        <p class="formula" id="formula-line"></p>
-        <div class="kpis" id="kpis"></div>
-        <div class="ledger-bar" id="ledger-bar"></div>
-        <p class="never-ranked" id="never-ranked"></p>
-        <p class="giants-box" id="giants-box"></p>
-        <p class="selfcheck" id="selfcheck"></p>
-      </div>
-      <aside class="price-panel">
-        <h2>HOW A LAUNCH IS PRICED</h2>
-        <div id="scatter"></div>
-        <p id="price-formula"></p>
-        <p class="price-note">Each dot is a protocol that already launched: its TVL on the day the snapshot was taken against the market cap its token actually reached. The curve is the quadratic fit through all 95 dated launches. Bigger pools launch bigger — but the curve bends: past a point, extra TVL buys less market cap.</p>
-      </aside>
-    </div>
-
-    <div class="table-tools">
-      <input id="q" type="search" placeholder="Search protocol…" aria-label="Search protocol">
-      <select id="f-cat" aria-label="Filter by category"><option value="">All categories</option></select>
-      <label><input type="checkbox" id="f-farm"> FARM only</label>
-      <label><input type="checkbox" id="f-watch"> Watchlist only</label>
-      <span class="count" id="row-count"></span>
-    </div>
-    <div class="table-wrap">
-      <table id="board-table">
-        <thead><tr>
-          <th data-sort="rank">#</th>
-          <th>RANGE</th>
-          <th data-sort="name">PROTOCOL</th>
-          <th data-sort="tvl">TVL</th>
-          <th data-sort="chg7d">7D</th>
-          <th data-sort="ageDays">NO-TOKEN AGE</th>
-          <th data-sort="odds">TOKEN ODDS</th>
-          <th data-sort="launch">IF IT LAUNCHES</th>
-          <th data-sort="implied">IMPLIED VALUE</th>
-          <th>P25–P75</th>
-          <th data-sort="verdict">VERDICT</th>
-          <th data-sort="netPerHour">NET / HOUR</th>
-        </tr></thead>
-        <tbody id="board-body"></tbody>
-      </table>
-    </div>
-    <div id="compare3" class="compare3" hidden>
-      <div class="compare3-head"><strong>COMPARE</strong><span id="compare3-hint">Pick up to 3 rows.</span><button id="compare3-clear">Clear</button></div>
-      <div class="compare3-cards" id="compare3-cards"></div>
-    </div>
-  </section>
-
-  <!-- ======================= DETAIL ======================= -->
-  <section id="view-detail" class="view" hidden></section>
-
-  <!-- ======================= FARM ======================= -->
-  <section id="view-farm" class="view" hidden>
-    <h1 class="page-title">Farming book.</h1>
-    <p class="page-sub">Every plan that pays, and the $100K book built from the best of them. Deposit, drawdown and holding time are yours to move — every number below recomputes live.</p>
-    <div class="book-strip" id="book-strip"></div>
-    <div class="sliders" id="farm-sliders">
-      <label>Deposit per plan <span class="slider-val" id="sv-dep"></span><input type="range" id="sl-dep" min="100" max="10000" step="100" value="1000"></label>
-      <label>Post-launch drawdown <span class="slider-val" id="sv-dd"></span><input type="range" id="sl-dd" min="0" max="90" step="5" value="50"></label>
-      <label>Holding days <span class="slider-val" id="sv-days"></span><input type="range" id="sl-days" min="7" max="180" step="1" value="30"></label>
-    </div>
-    <p class="slider-note">Drawdown is the haircut on the airdrop value after launch; the T-bill cost is 4% annualised on the deposit for the holding period. Gas is per chain, 6 transactions. Hands-on time is 2.5 hours per plan.</p>
-    <div class="table-wrap">
-      <table id="farm-table">
-        <thead><tr><th>#</th><th>PROTOCOL</th><th>CAPITAL</th><th>EXPECTED</th><th>NET</th><th>HOURS</th><th>NET / HOUR</th><th>VERDICT</th></tr></thead>
-        <tbody id="farm-body"></tbody>
-        <tfoot id="farm-foot"></tfoot>
-      </table>
-    </div>
-  </section>
-
-  <!-- ======================= AUDIT ======================= -->
-  <section id="view-audit" class="view" hidden>
-    <h1 class="page-title">The model, audited in public.</h1>
-    <p class="page-sub">Four out-of-sample splits, a refit you can run yourself, and every single miss the model made — best first, worst last. A radar that will not show its misses has not earned its hits.</p>
-    <div class="split-cards" id="split-cards"></div>
-    <div class="refit" id="refit">
-      <h2>REFIT IT YOURSELF</h2>
-      <p class="refit-note">This table is a browser refit, not board.json. It refits the quadratic on the comps below and reports the leave-one-out error and how many board rows move by more than 10%.</p>
-      <div class="refit-controls">
-        <label>Fit set
-          <select id="rf-set"><option value="dated">95 dated comps</option><option value="all">All 128 priced comps</option></select>
-        </label>
-        <label>Peer blending
-          <select id="rf-peer"><option value="0" selected>Off — quadratic only</option><option value="8">On — nearest 8 peers</option><option value="12">On — nearest 12 peers</option><option value="16">On — nearest 16 peers</option></select>
-        </label>
-        <label>7-day growth term
-          <select id="rf-growth"><option value="0" selected>Off — server model</option><option value="1">On — try it</option></select>
-        </label>
-      </div>
-      <p class="refit-growth-note">The growth term is off in the server model on purpose: on the ensemble it made fold A worse (2.84 → 2.90), fold B tied (3.45 → 3.44), and the paired bootstrap interval contained zero (P = 0.127). Turn it on here and see for yourself.</p>
-      <div class="refit-out" id="refit-out"></div>
-    </div>
-    <h2 class="section-title">LEAVE-ONE-OUT, PROTOCOL BY PROTOCOL</h2>
-    <p class="section-note">Best first. The worst misses are at the bottom of this table — that is where they belong.</p>
-    <div class="table-wrap">
-      <table id="loo-table">
-        <thead><tr><th>#</th><th>PROTOCOL</th><th>LEAVE-ONE-OUT MISS</th></tr></thead>
-        <tbody id="loo-body"></tbody>
-      </table>
-    </div>
-  </section>
-
-  <!-- ======================= TRADES ======================= -->
-  <section id="view-trades" class="view" hidden>
-    <h1 class="page-title">Already trades.</h1>
-    <p class="page-sub" id="trades-sub"></p>
-    <div class="table-wrap">
-      <table><thead><tr><th>PROTOCOL</th><th>TVL</th><th>CATEGORY</th></tr></thead><tbody id="trades-body"></tbody></table>
-    </div>
-  </section>
-
-  <!-- ======================= SET ASIDE ======================= -->
-  <section id="view-setaside" class="view" hidden>
-    <h1 class="page-title">Set aside.</h1>
-    <p class="page-sub" id="setaside-sub"></p>
-    <div class="table-wrap">
-      <table><thead><tr><th>PROTOCOL</th><th>TVL</th><th>CATEGORY</th><th>WHY NOT RANKED</th></tr></thead><tbody id="setaside-body"></tbody></table>
-    </div>
-  </section>
-
-  <!-- ======================= METHOD ======================= -->
-  <section id="view-method" class="view" hidden>
-    <h1 class="page-title">Methodology.</h1>
-    <p class="page-sub">Everything the board rests on, in one place: the fit, the folds, the terms that were tried and the ones that were rejected, and the limits of what the numbers can say.</p>
-    <div id="method-body"></div>
-  </section>
-</main>
-
-<footer class="foot">
-  <p>Token Radar · snapshot 14 Nov 2026 · 758 protocols · fitted on the snapshot only, no live or external data · not investment advice.</p>
-</footer>
+<header class="top"><div class="top-in">
+<span class="dot"></span><span class="brand">Token Radar<small>snapshot 2026-11-14 · 758 protocols</small></span>
+<nav class="tabs" id="tabs">
+<a href="#/" data-r="">Ranked</a>
+<a href="#/farm" data-r="farm">Farm</a>
+<a href="#/audit" data-r="audit">Audit</a>
+<a href="#/trades" data-r="trades">Already trades</a>
+<a href="#/setaside" data-r="setaside">Set aside</a>
+<a href="#/method" data-r="method">Methodology</a>
+</nav>
+</div></header>
+<main class="wrap" id="view"></main>
+<footer class="wrap"><div id="foot"></div></footer>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
